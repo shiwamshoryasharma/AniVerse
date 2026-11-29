@@ -27,6 +27,8 @@ const installer = path.join(root, 'release', `AniVerse-Setup-${version}.exe`);
 const blockmap = `${installer}.blockmap`;
 const latest = path.join(root, 'release', 'latest.yml');
 const checksum = `${installer}.sha256`;
+const portable = path.join(root, 'release', `AniVerse-${version}-portable.exe`);
+const portableChecksum = `${portable}.sha256`;
 
 // Releases carry the app name and version only; never a build-tool label such as "electron-build_AniVerse-v1.2.3".
 const title = `AniVerse ${version} for Windows`;
@@ -53,11 +55,13 @@ if (!['0', '1'].includes(status) || thumbprint !== sha1) fail(`${path.basename(i
 
 const hash = createHash('sha256').update(readFileSync(installer)).digest('hex');
 writeFileSync(checksum, `${hash}  ${path.basename(installer)}\n`, 'ascii');
+if (existsSync(portable)) writeFileSync(portableChecksum, `${createHash('sha256').update(readFileSync(portable)).digest('hex')}  ${path.basename(portable)}
+`, 'ascii');
 console.log(`AniVerse ${version}: signed by ${sha1}, SHA-256 ${hash}`);
 
 run('git', ['tag', '-a', tag, '-m', title]);
 run('git', ['push', 'origin', tag]);
-const gh = spawnSync('gh', ['release', 'create', tag, '--verify-tag', '--latest', '--title', title, '--notes-file', notes, installer, blockmap, latest, checksum], {
+const gh = spawnSync('gh', ['release', 'create', tag, '--verify-tag', '--latest', '--title', title, '--notes-file', notes, installer, blockmap, latest, checksum, ...(existsSync(portable) ? [portable, portableChecksum] : [])], {
   cwd: root,
   stdio: 'inherit',
 });

@@ -17,8 +17,8 @@ process.env.ELECTRON_BUILDER_DISABLE_BUILD_CACHE = 'true';
 const { file, sha1 } = writeReleaseConfig();
 await builder.build({
   projectDir: root,
-  targets: builder.Platform.WINDOWS.createTarget('nsis', builder.Arch.x64),
+  targets: builder.Platform.WINDOWS.createTarget(['nsis', 'portable'], builder.Arch.x64),
   config: file,
   publish: 'never',
 });
-console.log(`Signed installer in release/ (certificate ${sha1}).`);
+console.log(`Signed installer and portable EXE in release/ (certificate ${sha1}).`);

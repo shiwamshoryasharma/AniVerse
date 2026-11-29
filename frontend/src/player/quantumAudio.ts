@@ -102,8 +102,8 @@ export async function openQuantumAudio(video: HTMLVideoElement, expectedUrl: str
     throw error;
   }
 }
-// v2 default: the 7.1 spatial engine ships fully audible instead of a faint 50% blend.
-const intensityKey = 'aniverse2.quantum-intensity.v2';
+// The key is unchanged so a saved intensity carries over; only the default for new profiles is 85.
+const intensityKey = 'aniverse2.quantum-intensity';
 
 export function initialQuantumIntensity() {
   try {

@@ -213,18 +213,18 @@ docs/             Architecture, accounts, installer, updater, releases
 
 ## Installer signing
 
-Official installers use **CN=Shiwam Shorya Sharma, O=AniVerse**.
+Official installers use **CN=Shiwam Shorya Sharma, O=AniVerse**. Versions 2.5.0 and later are signed with the certificate below. Versions up to 2.4.1 used an earlier certificate (SHA-256 `A4:E9:77:36:B3:50:B8:DB:5D:71:A7:A6:0B:D2:AA:94:BE:AA:8D:70:FB:0F:19:E2:27:D9:BF:3C:36:81:41:45`), so installed copies of those versions do not update automatically; install 2.5.0 once by hand. It installs over the old version and keeps your settings, sources and config.
 
 **Certificate SHA-1**
 
 ~~~text
-5A:AD:69:1D:2F:1B:3C:A4:80:BA:10:83:D4:17:E7:2D:FA:9F:2B:84
+5E:11:89:53:AA:F7:3A:18:99:32:67:53:69:F3:39:20:77:18:C7:75
 ~~~
 
 **Certificate SHA-256**
 
 ~~~text
-A4:E9:77:36:B3:50:B8:DB:5D:71:A7:A6:0B:D2:AA:94:BE:AA:8D:70:FB:0F:19:E2:27:D9:BF:3C:36:81:41:45
+4D:F5:11:9D:82:6C:15:F6:FE:CD:90:E4:99:0C:A0:04:89:0E:18:92:35:7F:31:B8:19:FC:BC:9A:9A:7E:34:D1
 ~~~
 
 Inspect **Properties → Digital Signatures → Details → View Certificate**. From your download directory, PowerShell 7 can print the fingerprints:
