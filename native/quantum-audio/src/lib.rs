@@ -4,7 +4,9 @@ pub type Input = [[f32; MAX_FRAMES]; MAX_CHANNELS];
 pub type Output = [[f32; MAX_FRAMES]; 2];
 
 const HISTORY: usize = 128;
-const ROOM_HISTORY: usize = 1024;
+const AMBIENCE: usize = 2048;
+// Make-up gain for the virtualized path so enabling it never sounds quieter.
+const MAKEUP: f32 = 1.22;
 const LOW_SHELF_GAIN: f32 = 0.333_521_43; // 10^(2.5/20) - 1
 const CENTER: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -53,6 +55,10 @@ impl Tap {
             whole,
             fraction: samples - whole as f32,
         }
+    }
+
+    fn bounded(seconds: f32, rate: f32, capacity: usize) -> Self {
+        Self::new(seconds.min((capacity - 2) as f32 / rate), rate)
     }
 
     fn read<const N: usize>(self, history: &[f32; N], cursor: usize) -> f32 {
@@ -110,23 +116,35 @@ const SPEAKERS: [Speaker; 3] = [
 /// reflection cues read history, with no extra audio blocks or lookahead.
 pub struct Dsp {
     history: [[f32; HISTORY]; MAX_CHANNELS],
-    room: [f32; ROOM_HISTORY],
     shadow: [f32; MAX_CHANNELS],
     shelf: [f32; 2],
     cursor: usize,
-    room_cursor: usize,
     channels: usize,
     delay: [Tap; 3],
     pinna: [Tap; 3],
-    reflections: [Tap; 2],
     shadow_alpha: [f32; 3],
     shelf_alpha: f32,
-    room_low_alpha: f32,
-    room_high_alpha: f32,
-    room_low: f32,
-    room_high: f32,
     mix: f32,
     mix_step: f32,
+    // Stereo/mono -> 7.1 upmix, ambience and 4DX-style impact state.
+    ambience: [[f32; AMBIENCE]; 2],
+    ambience_cursor: usize,
+    side_delay: [Tap; 2],
+    rear_delay: [Tap; 2],
+    air_delay: [Tap; 2],
+    bass_alpha: f32,
+    air_alpha: f32,
+    rear_alpha: f32,
+    impact_fast_alpha: f32,
+    impact_slow_alpha: f32,
+    swell_decay: f32,
+    bass: f32,
+    probe_low: f32,
+    air_low: f32,
+    rear_low: [f32; 2],
+    impact_fast: f32,
+    impact_slow: f32,
+    swell: f32,
 }
 
 impl Dsp {
@@ -140,11 +158,9 @@ impl Dsp {
         };
         Some(Self {
             history: [[0.0; HISTORY]; MAX_CHANNELS],
-            room: [0.0; ROOM_HISTORY],
             shadow: [0.0; MAX_CHANNELS],
             shelf: [0.0; 2],
             cursor: 0,
-            room_cursor: 0,
             channels: 0,
             delay: SPEAKERS.map(|speaker| {
                 // Woodworth spherical-head ITD, mirrored for rear azimuths.
@@ -152,27 +168,45 @@ impl Dsp {
                 Tap::new((0.085 / 343.0) * (angle + angle.sin()), rate)
             }),
             pinna: SPEAKERS.map(|speaker| Tap::new(speaker.pinna_seconds, rate)),
-            reflections: [0.0026, 0.0048].map(|seconds| Tap::new(seconds, rate)),
             shadow_alpha: SPEAKERS.map(|speaker| alpha(speaker.shadow_hz)),
             shelf_alpha: alpha(120.0),
-            room_low_alpha: alpha(330.0),
-            room_high_alpha: alpha(3_200.0),
-            room_low: 0.0,
-            room_high: 0.0,
             mix: 0.0,
             mix_step: 1.0 / (0.020 * rate),
+            ambience: [[0.0; AMBIENCE]; 2],
+            ambience_cursor: 0,
+            side_delay: [0.0065, 0.0085].map(|seconds| Tap::bounded(seconds, rate, AMBIENCE)),
+            rear_delay: [0.013, 0.017].map(|seconds| Tap::bounded(seconds, rate, AMBIENCE)),
+            air_delay: [0.021, 0.027].map(|seconds| Tap::bounded(seconds, rate, AMBIENCE)),
+            bass_alpha: alpha(110.0),
+            air_alpha: alpha(420.0),
+            rear_alpha: alpha(3_600.0),
+            impact_fast_alpha: alpha(60.0),
+            impact_slow_alpha: alpha(1.6),
+            swell_decay: 1.0 - 1.0 / (0.14 * rate),
+            bass: 0.0,
+            probe_low: 0.0,
+            air_low: 0.0,
+            rear_low: [0.0; 2],
+            impact_fast: 0.0,
+            impact_slow: 0.0,
+            swell: 0.0,
         })
     }
 
     pub fn reset(&mut self) {
         self.history.fill([0.0; HISTORY]);
-        self.room.fill(0.0);
         self.shadow.fill(0.0);
         self.shelf.fill(0.0);
         self.cursor = 0;
-        self.room_cursor = 0;
-        self.room_low = 0.0;
-        self.room_high = 0.0;
+        self.ambience.fill([0.0; AMBIENCE]);
+        self.ambience_cursor = 0;
+        self.bass = 0.0;
+        self.probe_low = 0.0;
+        self.air_low = 0.0;
+        self.rear_low = [0.0; 2];
+        self.impact_fast = 0.0;
+        self.impact_slow = 0.0;
+        self.swell = 0.0;
     }
 
     pub fn process(
@@ -221,9 +255,13 @@ impl Dsp {
             };
             let enabled = self.mix > 0.0;
             let (dry, wet) = match channels {
+                1 if enabled => {
+                    let mono = finite(input[0][frame]);
+                    self.stereo(mono, mono)
+                }
                 1 => {
                     let mono = finite(input[0][frame]);
-                    ([mono; 2], [clean(mono); 2])
+                    ([mono; 2], [0.0; 2])
                 }
                 2 if enabled => self.stereo(finite(input[0][frame]), finite(input[1][frame])),
                 2 => ([finite(input[0][frame]), finite(input[1][frame])], [0.0; 2]),
@@ -248,7 +286,6 @@ impl Dsp {
             .shadow
             .iter_mut()
             .chain(&mut self.shelf)
-            .chain([&mut self.room_low, &mut self.room_high])
         {
             if filter.abs() < 1.0e-20 {
                 *filter = 0.0;
@@ -257,22 +294,40 @@ impl Dsp {
         true
     }
 
+    /// Upmix a stereo or mono source to a 7.1 bed (FL, FR, FC, LFE, BL, BR, SL, SR),
+    /// then virtualize every speaker binaurally. Center, bass body, decorrelated
+    /// side/rear ambience and an impact swell give the "surround + 4D" feel.
     fn stereo(&mut self, left: f32, right: f32) -> ([f32; 2], [f32; 2]) {
-        let (wet_left, wet_right) = (clean(left), clean(right));
-        let mid = (wet_left + wet_right) * 0.5;
-        let side = (wet_left - wet_right) * 0.5;
-        let (_, crossfeed) = self.render_speaker(0, 0, side);
-
-        // Keep reflections in the stereo difference signal. The phantom
-        // center therefore reaches both ears immediately and identically.
-        self.room_low += self.room_low_alpha * (side - self.room_low);
-        self.room_high += self.room_high_alpha * (side - self.room_low - self.room_high);
-        self.room[self.room_cursor] = self.room_high;
-        let early = self.reflections[0].read(&self.room, self.room_cursor);
-        let late = self.reflections[1].read(&self.room, self.room_cursor);
-        self.room_cursor = (self.room_cursor + 1) & (ROOM_HISTORY - 1);
-        let spatial = 1.01 * side - 0.34 * crossfeed + 0.040 * early - 0.024 * late;
-        ([left, right], [mid + spatial, mid - spatial])
+        let (left, right) = (clean(left), clean(right));
+        let mid = (left + right) * 0.5;
+        let side = (left - right) * 0.5;
+        self.bass += self.bass_alpha * (mid - self.bass);
+        self.air_low += self.air_alpha * (mid - self.air_low);
+        let air = mid - self.air_low;
+        let at = self.ambience_cursor;
+        self.ambience[0][at] = side;
+        self.ambience[1][at] = air;
+        let side_left = self.side_delay[0].read(&self.ambience[0], at);
+        let side_right = self.side_delay[1].read(&self.ambience[0], at);
+        let rear_left = self.rear_delay[0].read(&self.ambience[0], at)
+            + 0.45 * self.air_delay[0].read(&self.ambience[1], at);
+        let rear_right = self.rear_delay[1].read(&self.ambience[0], at)
+            + 0.45 * self.air_delay[1].read(&self.ambience[1], at);
+        self.ambience_cursor = (at + 1) & (AMBIENCE - 1);
+        self.rear_low[0] += self.rear_alpha * (rear_left - self.rear_low[0]);
+        self.rear_low[1] += self.rear_alpha * (rear_right - self.rear_low[1]);
+        let bed = [
+            left - 0.35 * mid,
+            right - 0.35 * mid,
+            0.5 * mid,
+            0.6 * self.bass,
+            0.8 * self.rear_low[0],
+            -0.8 * self.rear_low[1],
+            0.7 * side_left + 0.25 * air,
+            -0.7 * side_right + 0.25 * air,
+        ];
+        let (_, wet) = self.bed(&bed, &SURROUND_BACK, true, mid);
+        ([left, right], wet)
     }
 
     fn multichannel(
@@ -282,10 +337,41 @@ impl Dsp {
         layout: &[Position],
         enabled: bool,
     ) -> ([f32; 2], [f32; 2]) {
+        let mut bed = [0.0; MAX_CHANNELS];
+        for (channel, sample) in bed.iter_mut().enumerate().take(layout.len()) {
+            *sample = clean(input[channel][frame]);
+        }
+        let probe = 0.5 * (bed[0] + bed[1]);
+        self.bed(&bed, layout, enabled, probe)
+    }
+
+    /// Track low-frequency hits. A hit raises `swell`, which briefly pushes the
+    /// bass and surround layers forward, like a seat kick in a 4D cinema.
+    fn track_impact(&mut self, probe: f32) {
+        self.probe_low += self.bass_alpha * (probe - self.probe_low);
+        let level = self.probe_low.abs();
+        self.impact_fast += self.impact_fast_alpha * (level - self.impact_fast);
+        self.impact_slow += self.impact_slow_alpha * (level - self.impact_slow);
+        let hit = (self.impact_fast - 1.4 * self.impact_slow - 0.015).max(0.0);
+        self.swell = (self.swell * self.swell_decay).max((hit * 7.0).min(1.0));
+    }
+
+    fn bed(
+        &mut self,
+        samples: &[f32; MAX_CHANNELS],
+        layout: &[Position],
+        enabled: bool,
+        probe: f32,
+    ) -> ([f32; 2], [f32; 2]) {
+        if enabled {
+            self.track_impact(probe);
+        }
+        let punch = 1.0 + 1.2 * self.swell;
+        let air = 1.0 + 0.45 * self.swell;
         let mut dry = [0.0; 2];
         let mut wet = [0.0; 2];
         for (channel, position) in layout.iter().enumerate() {
-            let sample = clean(input[channel][frame]);
+            let sample = clean(samples[channel]);
             match *position {
                 Position::Center => {
                     let center = CENTER * sample;
@@ -301,26 +387,29 @@ impl Dsp {
                     }
                     for ear in 0..2 {
                         dry[ear] += 0.35 * sample;
-                        wet[ear] += 0.35 * self.shadow[channel];
+                        wet[ear] += 0.35 * punch * self.shadow[channel];
                     }
                 }
                 position => {
-                    let (ear, band, downmix) = match position {
-                        Position::Front(ear) => (ear, 0, 1.0),
-                        Position::Side(ear) => (ear, 1, CENTER),
-                        Position::Rear(ear) => (ear, 2, 0.50),
+                    let (ear, band, downmix, gain) = match position {
+                        Position::Front(ear) => (ear, 0, 1.0, 1.0),
+                        Position::Side(ear) => (ear, 1, CENTER, air),
+                        Position::Rear(ear) => (ear, 2, 0.50, air),
                         _ => unreachable!(),
                     };
                     dry[ear] += downmix * sample;
                     if enabled {
                         let (near, far) = self.render_speaker(channel, band, sample);
-                        wet[ear] += near;
-                        wet[1 - ear] += far;
+                        wet[ear] += gain * near;
+                        wet[1 - ear] += gain * far;
                     }
                 }
             }
         }
-        ([soft_limit(dry[0]), soft_limit(dry[1])], wet)
+        (
+            [soft_limit(dry[0]), soft_limit(dry[1])],
+            [wet[0] * MAKEUP, wet[1] * MAKEUP],
+        )
     }
 
     fn render_speaker(&mut self, channel: usize, band: usize, value: f32) -> (f32, f32) {

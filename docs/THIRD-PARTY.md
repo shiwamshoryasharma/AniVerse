@@ -28,3 +28,7 @@ The original distributor README shipped alongside the binaries records build set
 ## Embedded Rust security policy
 
 The application's Rust module is in native/security and is compiled to import-free WebAssembly. Cargo.lock pins the exact dependency graph, including URL/IDNA parsing, serde JSON and percent decoding. The build includes security-LICENSES.txt beside the module inside app.asar, with each dependency's name, version, license and available license text; build dependencies are included conservatively. No separate native runtime, executable download or system service is required on an installed user's device.
+
+## Sakuga VFX (inspiration)
+
+AniVerse's click effects (`frontend/src/lib/vfx.ts`: speed wedges, smoke puffs, shock rings, sparkles and katakana sound-effect lettering) are a small original canvas implementation inspired by [Sakuga VFX](https://github.com/finktheartist/sakuga-vfx) by finktheartist, MIT licensed. No files, artwork or code from that project are bundled. Effects are skipped when Reduce motion is on.

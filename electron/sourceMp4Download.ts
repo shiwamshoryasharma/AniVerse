@@ -138,10 +138,28 @@ export class SourceMp4Download {
       const label = typeof track.label === 'string' && track.label.length <= 128 ? track.label : undefined;
       subtitle = { ...(trackUrl ? { url: trackUrl } : {}), ...(language ? { language } : {}), ...(label ? { label } : {}) };
     }
-    const captured = this.capture.selected(guest, frame, [...new Set([
+    let captured = this.capture.selected(guest, frame, [...new Set([
       ...(direct ? [direct] : []), ...names, ...reported, ...fragments, ...(subtitle?.url ? [subtitle.url] : []),
     ])], cookies);
     const hints = new Map(captured.map(record => [record.url, record.kind]));
+    // The page's resource-timing buffer drops late requests. When it reported no playlist at all, fall back
+    // to the newest manifest and the recent media responses that native code observed for this frame.
+    let seen: string[] = [];
+    if (!direct || blob) {
+      const reportedKinds = captured.some(record => record.kind === 'hls' || record.kind === 'dash');
+      if (!reportedKinds) {
+        // Native observations pass the same public-HTTPS policy as every page-reported URL.
+        const native = this.capture.recent(guest, frame, cookies).filter(record => !!this.publicUrl(record.url, undefined, true));
+        const newest = native.filter(record => record.kind === 'hls' || record.kind === 'dash').at(-1);
+        if (newest) {
+          const known = new Set(captured.map(record => record.url));
+          captured = [...captured, ...native.filter(record => !known.has(record.url) &&
+            (record.url === newest.url || (record.kind !== 'hls' && record.kind !== 'dash')))];
+          for (const record of captured) hints.set(record.url, record.kind);
+          seen = native.filter(record => record.kind !== 'hls' && record.kind !== 'dash').map(record => record.url);
+        }
+      }
+    }
     const kindOf = (url: string) => {
       const observed = hints.get(url);
       if (observed) return observed;
@@ -165,7 +183,7 @@ export class SourceMp4Download {
     const kind = selectedKind ?? (kinds.size === 1 ? kindOf(playlists[0]) : undefined);
     if (kind !== 'hls' && kind !== 'dash') return null;
     const compatible = playlists.filter(url => kindOf(url) === kind).slice(0, 8);
-    const observations = [...new Set([...fragments, ...names])]
+    const observations = [...new Set([...fragments, ...names, ...seen])]
       .filter(url => kindOf(url) !== 'hls' && kindOf(url) !== 'dash').slice(0, 32);
     const expectedDuration = raw.expectedDuration;
     if (typeof expectedDuration !== 'number' || !Number.isFinite(expectedDuration) || expectedDuration <= 0 ||

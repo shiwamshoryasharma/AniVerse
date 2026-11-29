@@ -92,7 +92,7 @@ export function SiteQuantumAudioControl({ id, ready }: { id: number | null; read
           saveQuantumIntensity(value);
           if (active && id) void request({webContentsId:id, action:'level', intensity:value / 100}).catch(() => {});
         }} />
-      <small role="status">{active ? 'Quantum Audio active' : armed && (!ready || state !== 'unavailable') ? 'Waiting for website audio…' :
+      <small role="status">{active ? '7.1 spatial · 4D impact active' : armed && (!ready || state !== 'unavailable') ? 'Waiting for website audio…' :
         state === 'unavailable' ? (armed ? 'Playing original audio while Quantum Audio reconnects.' : 'Playing original audio. Try again when the website player is ready.') : ready ? 'Website audio' : 'Open an episode to use Quantum Audio.'}</small>
     </div>}
   </div>;

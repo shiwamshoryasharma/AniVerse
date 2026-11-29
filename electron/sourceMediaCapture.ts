@@ -122,6 +122,18 @@ export class SourceMediaCapture {
     });
   }
 
+  /**
+   * Native observations for the frame, newest last. The page's resource-timing buffer fills after
+   * about 250 entries, so late playlists and segments are visible here but not to the page.
+   */
+  recent(guest: WebContents, frame: WebFrameMain | undefined, cookies?: CookieLookup): Observation[] {
+    if (!frame || frame.detached) return [];
+    const capture = this.guests.get(guest)?.get(frameKey(frame));
+    if (!capture || capture.url !== frame.url) return [];
+    const urls = [...capture.manifests.keys(), ...[...capture.responses.keys()].slice(-40)];
+    return this.selected(guest, frame, urls, cookies);
+  }
+
   private frame(guest: WebContents, frame: WebFrameMain | null | undefined, method: string, resourceType: string) {
     const frames = this.guests.get(guest);
     if (!frames || guest.isDestroyed() || !frame || frame.detached || method !== 'GET' ||

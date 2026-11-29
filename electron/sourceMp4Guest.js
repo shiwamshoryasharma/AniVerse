@@ -1,4 +1,6 @@
 (() => {
+  // Keep late playlists and segments visible; the default buffer holds only ~250 entries.
+  try { performance.setResourceTimingBufferSize(1500); } catch { /* Optional. */ }
   const visible = node => node.clientWidth >= 160 && node.clientHeight >= 90 &&
     (node.checkVisibility?.({ checkOpacity:true, checkVisibilityCSS:true }) ?? !!node.getClientRects().length);
   const mark = document.querySelector('[data-aniverse-media]');

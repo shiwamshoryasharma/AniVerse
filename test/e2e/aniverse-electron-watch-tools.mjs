@@ -72,7 +72,7 @@ try {
   await controls.getByText('Open an episode to use Quantum Audio.').waitFor();
   await page.getByRole('button', { name: 'Open fixture episode' }).click();
   await enable.click();
-  await controls.getByText('Quantum Audio active').waitFor();
+  await controls.getByText('7.1 spatial · 4D impact active').waitFor();
   report.visibleAudioControlWithExistingToggle = true;
   await page.evaluate(() => { window.quantumStatus = 'waiting'; });
   await controls.getByText('Waiting for website audio…').waitFor();
@@ -80,7 +80,7 @@ try {
   await page.getByRole('button', { name: 'Change playback variant' }).click();
   await page.evaluate(() => { window.quantumStatus = 'active'; });
   await page.getByRole('button', { name: 'Open fixture episode' }).click();
-  await controls.getByText('Quantum Audio active').waitFor();
+  await controls.getByText('7.1 spatial · 4D impact active').waitFor();
   assert.ok((await page.evaluate(() => window.quantumActions)).includes('status'));
   assert.ok(!(await page.evaluate(() => window.quantumActions)).includes('off'));
   await enable.click();

@@ -107,6 +107,35 @@ it('selects a captured extensionless manifest and forwards only exact owned Chro
   }), expect.any(Function));
 });
 
+it('falls back to the newest native manifest when the page timing buffer reported none', async () => {
+  const older = 'https://media.test/older?sig=a';
+  const manifest = 'https://media.test/late?sig=root';
+  const segment = 'https://cdn.test/part?sig=child';
+  const frame = { processId: 1, routingId: 2, frameTreeNodeId: 3, url: 'https://player.test/watch' };
+  Object.assign(frame, { top: frame });
+  const guest = Object.assign(new EventEmitter(), { mainFrame: frame, hostWebContents: {}, isDestroyed: () => false });
+  const service = new SourceMp4Download(policy, () => folder);
+  service.capture.manage(guest as never);
+  const observe = (id: number, url: string, type: string) => {
+    const request = { id, url, frame, method: 'GET', resourceType: 'xhr' };
+    service.capture.request(guest as never, { ...request, requestHeaders: { Accept: '*/*' } } as never);
+    service.capture.response(guest as never, { ...request, statusCode: 200, responseHeaders: { 'Content-Type': [type] } } as never);
+  };
+  observe(1, older, 'application/vnd.apple.mpegurl');
+  observe(2, manifest, 'application/vnd.apple.mpegurl');
+  observe(4, 'http://internal.test:8080/private.m3u8', 'application/vnd.apple.mpegurl');
+  observe(3, segment, 'application/octet-stream');
+  mocks.inspect.mockImplementation((_guest, _script, bindFrame) => {
+    bindFrame(frame);
+    return { identity: 'doc:1', media: 'blob:https://player.test/playing', resources: [], playlists: [], observations: [], expectedDuration: 90 };
+  });
+  const transfer = vi.spyOn(service as unknown as { transfer: (...args: unknown[]) => Promise<boolean> }, 'transfer').mockResolvedValue(true);
+  await expect(service.saveActive(guest as never, () => true, undefined, 720)).resolves.toBe(true);
+  expect(transfer).toHaveBeenCalledWith(guest, expect.objectContaining({
+    url: manifest, kind: 'hls', playlists: [manifest], observations: [segment],
+  }), expect.any(Function));
+});
+
 it('passes signed direct selection to the worker without using the anonymous URL path', async () => {
   const url = 'https://media.test/asset?ticket=fixture';
   mocks.inspect.mockResolvedValue({ identity: 'doc:1', media: url, url, playlists: [], observations: [] });

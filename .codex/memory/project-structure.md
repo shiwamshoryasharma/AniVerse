@@ -84,7 +84,7 @@ aniverse/
 - `npm run dev` runs `scripts/dev.mjs`: Vite on `127.0.0.1:5273`, esbuild watch and Electron restarts. The renderer needs the Electron preload; a browser-only preview lacks `window.aniverse`.
 - `npm run build` runs `scripts/build.mjs`: `electron/main.ts` and `preload.ts` become CommonJS under `dist/electron/`; Vite writes `dist/renderer/`.
 - `npm start` launches Electron using `package.json` main `dist/electron/main.cjs`.
-- Package metadata declares version 1.5.2, Electron 44.9.3, React 19.3.1, TypeScript 6.0.3 and Vite ^8.3.5. These are declarations from the inspected package, not current installed-runtime guarantees.
+- Package metadata declares version 1.5.2, Electron 44.11.6, React 19.3.1, TypeScript 6.0.3 and Vite ^8.3.5. These are declarations from the inspected package, not current installed-runtime guarantees.
 
 ## Context upkeep
 

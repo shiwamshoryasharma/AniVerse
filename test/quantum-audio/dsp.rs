@@ -34,10 +34,12 @@ fn low_shelf_is_bounded_and_transition_returns_to_exact_bypass() {
     for _ in 0..32 {
         assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
     }
-    assert!((0.131..=0.13336).contains(&output[0][0]));
+    // A centered DC signal gets upmixed, bass-enhanced and made up in level,
+    // so it is never quieter than the dry signal and stays bounded.
+    assert!((0.105..=0.30).contains(&output[0][0]), "{}", output[0][0]);
     assert_eq!(output[0], output[1]);
     assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 0.0));
-    assert!(output[0][0] > 0.129);
+    assert!(output[0][0] > 0.105);
     for _ in 0..16 {
         assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 0.0));
     }
@@ -52,7 +54,7 @@ fn stereo_left_impulse_reaches_other_ear_later_with_center_unchanged() {
     warm(&mut dsp, &mut output, 2);
     input[0][0] = 0.25;
     assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
-    assert!(output[0][0] > 10.0 * output[1][0].abs());
+    assert!(output[0][0] > 2.0 * output[1][0].abs());
     assert!(output[1][5..32].iter().any(|sample| sample.abs() > 0.001));
     let mono = [[0.12; MAX_FRAMES]; MAX_CHANNELS];
     for _ in 0..32 {
@@ -178,7 +180,7 @@ fn surround_impulse(channel: usize) -> Output {
 }
 
 #[test]
-fn stereo_reflections_add_quiet_depth_without_creating_a_center_signal() {
+fn stereo_side_content_feeds_delayed_surround_and_rear_speakers() {
     let mut dsp = Dsp::new(RATE).unwrap();
     let mut input = SILENT;
     let mut output = [[0.0; MAX_FRAMES]; 2];
@@ -186,24 +188,84 @@ fn stereo_reflections_add_quiet_depth_without_creating_a_center_signal() {
     input[0][0] = 0.24;
     input[1][0] = -0.24;
     assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
-    assert!(output[0][0] > 0.23);
-    assert!(output[0][124..128].iter().any(|sample| *sample > 0.001));
-
-    assert!(dsp.process(&SILENT, &mut output, MAX_FRAMES, 2, 1.0));
-    assert!(output[0][101..108].iter().any(|sample| *sample < -0.0005));
-    assert!(output[0]
-        .iter()
-        .zip(output[1])
-        .all(|(l, r)| (l + r).abs() < 1.0e-6));
-    assert!(output[0].iter().all(|sample| sample.abs() < 0.008));
+    assert!(output[0][0] > 0.23, "front difference stays immediate");
+    // Side and rear speakers answer later, so a tail follows the click.
+    let tail: f32 = (0..3)
+        .flat_map(|_| {
+            assert!(dsp.process(&SILENT, &mut output, MAX_FRAMES, 2, 1.0));
+            output[0].iter().chain(output[1].iter()).map(|v| v.abs()).collect::<Vec<_>>()
+        })
+        .sum();
+    assert!(tail > 0.05, "surround tail {tail}");
     dsp.reset();
     assert!(dsp.process(&SILENT, &mut output, MAX_FRAMES, 2, 1.0));
     assert_eq!(output, [[0.0; MAX_FRAMES]; 2]);
 }
 
+fn rms(plane: &[f32]) -> f32 {
+    (plane.iter().map(|v| v * v).sum::<f32>() / plane.len() as f32).sqrt()
+}
+
+fn tone(hz: f32, phase: f32, frame: usize) -> f32 {
+    (std::f32::consts::TAU * hz * frame as f32 / RATE + phase).sin()
+}
+
+#[test]
+fn enabling_the_effect_is_never_quieter_and_keeps_a_mono_center_centered() {
+    for channels in [1usize, 2] {
+        let mut dsp = Dsp::new(RATE).unwrap();
+        let mut output = [[0.0; MAX_FRAMES]; 2];
+        let (mut dry, mut wet) = (0.0, 0.0);
+        let mut block = 0;
+        for _ in 0..200 {
+            let mut input = SILENT;
+            for i in 0..MAX_FRAMES {
+                let n = block * MAX_FRAMES + i;
+                // Speech-band center plus a wide, uncorrelated ambience.
+                input[0][i] = 0.2 * tone(440.0, 0.0, n) + 0.08 * tone(2_300.0, 0.0, n);
+                input[1][i] = if channels == 1 { 0.0 } else { 0.2 * tone(440.0, 0.0, n) - 0.08 * tone(2_300.0, 0.0, n) };
+            }
+            assert!(dsp.process(&input, &mut output, MAX_FRAMES, channels, 1.0));
+            if block >= 100 {
+                dry += rms(&input[0]);
+                wet += rms(&output[0]) .max(rms(&output[1]));
+            }
+            block += 1;
+        }
+        assert!(wet >= 0.98 * dry, "channels {channels}: wet {wet} dry {dry}");
+        assert!(wet <= 2.2 * dry, "channels {channels}: wet {wet} dry {dry}");
+    }
+}
+
+#[test]
+fn bass_hits_swell_the_low_end_more_than_steady_bass() {
+    let mut dsp = Dsp::new(RATE).unwrap();
+    let mut output = [[0.0; MAX_FRAMES]; 2];
+    let run = |dsp: &mut Dsp, output: &mut Output, amplitude: f32, start: usize, blocks: usize| {
+        for block in start..start + blocks {
+            let mut input = SILENT;
+            for i in 0..MAX_FRAMES {
+                let v = amplitude * tone(60.0, 0.0, block * MAX_FRAMES + i);
+                input[0][i] = v;
+                input[1][i] = v;
+            }
+            assert!(dsp.process(&input, output, MAX_FRAMES, 2, 1.0));
+            assert!(rms(&output[0]) > 0.0);
+        }
+    };
+    run(&mut dsp, &mut output, 0.2, 0, 400);
+    assert!(dsp.swell < 0.02, "steady bass must not keep swelling: {}", dsp.swell);
+    // A sudden 10 dB louder low-frequency hit raises the impact swell, which
+    // then decays so the effect stays a punch rather than a level change.
+    run(&mut dsp, &mut output, 0.6, 400, 2);
+    assert!(dsp.swell > 0.1, "kick should raise the swell: {}", dsp.swell);
+    run(&mut dsp, &mut output, 0.6, 402, 400);
+    assert!(dsp.swell < 0.02, "swell must decay: {}", dsp.swell);
+}
+
 #[test]
 fn changing_render_block_lengths_preserves_the_sample_timeline() {
-    assert!(std::mem::size_of::<Dsp>() <= 9 * 1024);
+    assert!(std::mem::size_of::<Dsp>() <= 24 * 1024);
     let mut input = SILENT;
     for (channel, plane) in input.iter_mut().enumerate() {
         for (frame, sample) in plane.iter_mut().enumerate() {

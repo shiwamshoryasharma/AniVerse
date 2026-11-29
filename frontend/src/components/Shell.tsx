@@ -94,7 +94,7 @@ export function Shell() {
       const root = document.documentElement;
       if (root.dataset.seasonal === String(on)) return;
       root.dataset.seasonal = String(on);
-      if (icon) icon.href = isAniVerse2 ? './aniverse2-mark.png' : on ? './festival-icon.svg' : './favicon.svg';
+      if (icon) icon.href = isAniVerse2 ? './aniverse2-mark.png' : on ? './festival-icon.svg' : './aniverse-mark.png';
     };
     refresh();
     if (midnight || settings.appearance.accent !== 'festival') return;

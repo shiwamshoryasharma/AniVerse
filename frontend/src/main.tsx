@@ -12,7 +12,9 @@ import '../../assets/aniverse2/palettes.css';
 import './styles/desktop-display.css';
 import './styles/aniverse2-theme-surfaces.css';
 import './styles/aniverse2-appearance.css';
+import './styles/premium.css';
 import './lib/aniverse2Appearance';
+import { startVfx } from './lib/vfx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -54,6 +56,8 @@ const router = createHashRouter([
     ],
   },
 ]);
+
+startVfx();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

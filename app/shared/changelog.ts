@@ -5,6 +5,32 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.5.0',date:'2026-11-29',title:'A premium, anime-style AniVerse',
+   summary:'New logo, vivid themes with anime VFX, a redesigned Settings page, true 7.1 Quantum Audio and a security update.',
+   items:[
+    {kind:'added',icon:'sparkles',title:'New AniVerse mascot and logo',description:'The new chibi mascot appears in the title bar, the app icon and the loader.'},
+    {kind:'added',icon:'sparkles',title:'Anime VFX',description:'Buttons squash and burst with speed wedges, smoke and manga lettering. Sound-effect VFX respect Reduce motion.'},
+    {kind:'improved',icon:'layout',title:'Premium themes and floating menus',description:'Every palette gets glass bars, aurora depth, glowing cards and springy floating menus. Genre tags and hover cards are colour-coded.',action:{label:'Pick a theme',path:'/settings/themes'}},
+    {kind:'improved',icon:'layout',title:'Search shows details as you browse',description:'Highlight a suggestion to see its rating, genres, studio and synopsis, with Watch and Details buttons.'},
+    {kind:'added',icon:'sparkles',title:'New VFX loading screen',description:'The player loader is now an animated mascot with energy rings and speed lines.'},
+    {kind:'improved',icon:'layout',title:'Settings are easier to use',description:'Grouped sections, a search box (press / to focus it) that filters settings, and a header for each section.',action:{label:'Open Settings',path:'/settings'}},
+    {kind:'fixed',icon:'cast',title:'Quantum Audio is a real 7.1 effect',description:'Stereo and mono audio is upmixed to a 7.1 bed with centre, side and rear ambience, then virtualized for headphones. A 4D-style bass impact adds punch, and the level no longer drops when the effect is on. This is a headphone virtualizer, not a Dolby-licensed decoder.'},
+    {kind:'fixed',icon:'fix',title:'Download from source',description:'Late-loading playlists and segments are now found even when the page stops recording requests, so more episodes can be saved.'},
+    {kind:'fixed',icon:'shield',title:'Security update',description:'Electron 44.11.6 with the latest Chromium security fixes, plus updated updater, ad-block, HTML parser and HLS components.'},
+   ]},
+  {version:'2.4.1',date:'2026-11-23',title:'Pick the right audio and server',
+   summary:'SUB/DUB and server selection works on more watch-page layouts.',
+   items:[
+    {kind:'fixed',icon:'fix',title:'Recognize selected SUB/DUB and server controls',description:'Selected SUB/DUB controls and provider grids are detected on supported watch-page layouts. Late-loading server controls are refreshed, and single-page layouts use the original episode control.'},
+    {kind:'fixed',icon:'layout',title:'Keep downloads out of the server menu',description:'Download actions no longer appear in the playback server menu.'},
+   ]},
+  {version:'2.4.0',date:'2026-11-23',title:'Save more of what is playing',
+   summary:'Downloads follow the open episode\'s actual media responses.',
+   items:[
+    {kind:'improved',icon:'cast',title:'Identify the playing media',description:'Direct MP4 and WebM, finite clear HLS and static clear fragmented-MP4 DASH are recognized from the open episode\'s responses, including signed and extensionless URLs. Protected content and live manifests are rejected.'},
+    {kind:'improved',icon:'shield',title:'Keep credentials in native code',description:'Observed authentication context stays in the native downloader and is replayed only to the exact request the browser used it for.'},
+    {kind:'improved',icon:'fix',title:'Quality limit, audio and subtitles',description:'Adaptive downloads follow the Watch quality limit and keep separate audio and compatible WebVTT subtitles, with FFmpeg remuxing, progress and validated direct-file resume.'},
+   ]},
   {version:'2.3.5',date:'2026-11-22',title:'Save the same episode reliably',
    summary:'Save As stays bound to the playing video while its audio and subtitle requests continue.',
    items:[

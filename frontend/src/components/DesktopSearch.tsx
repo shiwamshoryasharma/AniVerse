@@ -7,6 +7,7 @@ import { usePrivacy } from '../lib/privacy';
 import { useSearch, useSettings } from '../lib/queries';
 import { useCompletedResults, useSearchDiscovery } from '../lib/useSearchDiscovery';
 import { Spinner } from './common';
+import { MediaPeek } from './MediaPeek';
 import '../styles/desktop-search.css';
 
 export function DesktopSearch() {
@@ -17,7 +18,7 @@ export function DesktopSearch() {
   const input = useRef<HTMLInputElement>(null);
   const listbox = useId();
   const navigate = useNavigate();
-  const { titleLanguage: lang, showAdult } = useSettings().appearance;
+  const { titleLanguage: lang, showAdult, spoilerShield } = useSettings().appearance;
   const { data: privacy } = usePrivacy();
   const viewedId = Number(useLocation().pathname.match(/^\/(?:anime|watch)\/(\d+)(?:\/|$)/)?.[1]);
   const context = privacy?.privateMediaIds.includes(viewedId) ? { ...privacy, incognito: true } : privacy;
@@ -87,6 +88,7 @@ export function DesktopSearch() {
     {text ? <button type="button" className="desktop-search-clear icon-btn" aria-label="Clear search"
       onClick={() => { setText(''); setDebounced(''); setActive(null); input.current?.focus(); }}><X size={14} /></button> : <kbd>Ctrl K</kbd>}
     {open && <div className="suggest desktop-search-popover">
+      <div className="desktop-search-list">
       <div className="desktop-search-heading">
         {term ? <Search size={16} aria-hidden="true" /> : <Icon size={16} aria-hidden="true" />}
         <strong>{term ? 'Search results' : discovery.personalized ? 'For you' : 'Trending anime'}</strong>
@@ -115,6 +117,8 @@ export function DesktopSearch() {
           discovery.unavailable ? 'Suggestions are temporarily unavailable.' : 'No suggestions available. Search for an anime by title.'}
       </div>}
       {typing && <button type="button" className="suggest-foot desktop-search-all" onClick={() => go(viewAll)}>View all results<ArrowUpRight size={13} aria-hidden="true" /></button>}
+      </div>
+      {selected && <MediaPeek key={selected.id} media={selected} lang={lang} spoilerShield={spoilerShield} go={go} />}
     </div>}
   </div>;
 }

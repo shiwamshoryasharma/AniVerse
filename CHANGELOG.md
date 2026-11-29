@@ -2,6 +2,21 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.5.0 Windows · 2026-11-29
+
+- New AniVerse mascot and logo in the title bar, app icon and loader.
+- Premium themes: glass bars, aurora depth, glowing cards, springy floating menus and colour-coded genre tags on every palette.
+- Anime-style VFX on buttons, navigation and theme cards (speed wedges, smoke, shock rings, sparkles and manga lettering). Reduce motion turns them off.
+- Search suggestions show a detail pane (rating, genres, studio, synopsis, Watch/Details) for the highlighted title.
+- New VFX loading screen replaces the running cat.
+- Redesigned Settings: grouped sections, a search box that filters settings (press `/`), and section headers.
+- Details page: tags moved beside the synopsis and the facts column stays in view, so the page no longer leaves empty space.
+- Quantum Audio now upmixes stereo/mono to a 7.1 bed, virtualizes it for headphones and adds a 4D-style bass impact, without lowering the volume.
+- Fix: Download from source finds playlists and segments that the page's resource-timing buffer no longer reports.
+- Security: Electron 44.11.6, electron-updater 6.8.11, Ghostery adblocker 2.20.3, node-html-parser 9.0.7 and hls.js 1.7.4.
+
+[Windows release notes](docs/releases/2.5.0.md)
+
 ## 2.4.1 Windows · 2026-11-23
 
 - Recognize selected SUB/DUB controls and provider grids on supported watch-page layouts.
@@ -9,6 +24,15 @@ AniVerse also includes this history in **Settings → Changelog**, with release 
 - Keep download actions out of the playback server menu.
 
 [Windows release notes](docs/releases/2.4.1.md)
+
+## 2.4.0 Windows · 2026-11-23
+
+- Identify direct MP4/WebM, finite clear HLS and static clear fragmented-MP4 DASH from the open episode's actual media responses, including signed and extensionless URLs.
+- Keep observed authentication context in native code, replayed only to the exact request the browser used it for.
+- Follow the Watch quality limit; keep separate audio, compatible WebVTT subtitles, FFmpeg remuxing, progress and validated direct-file resume.
+- Reject protected content and live manifests.
+
+[Windows release notes](docs/releases/2.4.0.md)
 
 ## 2.3.5 Windows (Electron) · 2026-11-22
 

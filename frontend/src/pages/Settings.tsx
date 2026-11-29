@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Download, Info, KeyRound, LogOut, Palette, Play, RefreshCw, RotateCw, Search, Shield, UserRound, Globe, Link2, X, Cpu, ContactRound, ScrollText } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { AccentName, AccountInfo, DeepPartial, Provider, Settings, SourceInfo } from '../../../app/shared/types';
 import { SourceIcon, Spinner, Switch } from '../components/common';
@@ -20,17 +20,18 @@ import { keys, useAccounts, useAdblockStats, useAppInfo, useSettings, useSources
 import { useToast } from '../lib/useToast';
 
 const SECTIONS = [
-  { id: 'general', label: 'Profile & appearance', icon: ContactRound },
-  { id: 'themes', label: 'Interface themes', icon: Palette },
-  { id: 'drive', label: 'Google Drive sync', icon: RefreshCw },
-  { id: 'player', label: 'Player', icon: Play },
-  { id: 'graphics', label: 'Graphics & GPU', icon: Cpu },
-  { id: 'sources', label: 'Sources', icon: Globe },
-  { id: 'accounts', label: 'Accounts & sync', icon: UserRound },
-  { id: 'privacy', label: 'Privacy & blocking', icon: Shield },
-  { id: 'changelog', label: 'Changelog', icon: ScrollText },
-  { id: 'about', label: 'About', icon: Info },
+  { id: 'general', label: 'Profile & appearance', icon: ContactRound, group: 'Personalize', desc: 'Your profile, accent colour, fonts, density and language.', keys: 'avatar name accent font density language title adult spoiler motion layout' },
+  { id: 'themes', label: 'Interface themes', icon: Palette, group: 'Personalize', desc: 'Pick a premium look and save your own presets.', keys: 'style classic aurora paper midnight preset theme dark light' },
+  { id: 'player', label: 'Player', icon: Play, group: 'Playback', desc: 'Quality, audio, subtitles, downloads and upscaling.', keys: 'quality autoplay subtitles skip download folder quantum audio' },
+  { id: 'graphics', label: 'Graphics & GPU', icon: Cpu, group: 'Playback', desc: 'Hardware acceleration and rendering options.', keys: 'gpu hardware acceleration webgl anime4k upscale' },
+  { id: 'sources', label: 'Sources', icon: Globe, group: 'Library & sync', desc: 'Manage the websites AniVerse can open.', keys: 'sites websites search template discover enable' },
+  { id: 'accounts', label: 'Accounts & sync', icon: UserRound, group: 'Library & sync', desc: 'AniList and MyAnimeList sign-in and two-way sync.', keys: 'anilist myanimelist mal login connect' },
+  { id: 'drive', label: 'Google Drive sync', icon: RefreshCw, group: 'Library & sync', desc: 'Back up app data to your own Drive.', keys: 'backup restore google drive' },
+  { id: 'privacy', label: 'Privacy & blocking', icon: Shield, group: 'Safety & info', desc: 'Ad blocking, incognito and tracking protection.', keys: 'adblock incognito tracking history private' },
+  { id: 'changelog', label: 'Changelog', icon: ScrollText, group: 'Safety & info', desc: 'What changed in each release.', keys: 'release notes updates version' },
+  { id: 'about', label: 'About', icon: Info, group: 'Safety & info', desc: 'Version, updates, licences and disclaimer.', keys: 'version update licence legal' },
 ] as const;
+const GROUPS = ['Personalize', 'Playback', 'Library & sync', 'Safety & info'] as const;
 
 const ACCENTS: [AccentName, string, string][] = [
   ['ember', '#ff7a1a', 'Ember'],
@@ -44,19 +45,83 @@ const ACCENTS: [AccentName, string, string][] = [
 export function SettingsPage() {
   const section = useParams().section ?? 'general';
   const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const body = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const needle = query.trim().toLowerCase();
+  const matches = SECTIONS.filter(s => !needle || (s.label + ' ' + s.desc + ' ' + s.keys).toLowerCase().includes(needle));
+  const current = SECTIONS.find(s => s.id === section) ?? SECTIONS[0];
+
+  useEffect(() => {
+    const focus = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || target?.closest('input, textarea, select, [contenteditable]')) return;
+      event.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener('keydown', focus);
+    return () => window.removeEventListener('keydown', focus);
+  }, []);
+
+  // Filter individual settings inside the open section: hide rows (and emptied groups) that do not match.
+  useEffect(() => {
+    const root = body.current;
+    if (!root) return;
+    const apply = () => {
+      const rows = root.querySelectorAll<HTMLElement>('.setting');
+      rows.forEach(row => { row.hidden = !!needle && !row.textContent?.toLowerCase().includes(needle); });
+      root.querySelectorAll<HTMLElement>('.settings-group').forEach(group => {
+        const all = group.querySelectorAll('.setting');
+        group.hidden = !!needle && all.length > 0 && !group.querySelector('.setting:not([hidden])');
+      });
+    };
+    apply();
+    if (!needle) return;
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [needle, section]);
+
   return (
-    <div className="page">
-      <h1 className="page-title">Settings</h1>
-      <p className="page-sub">Changes save instantly.</p>
+    <div className="page settings-page">
+      <header className="settings-hero">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-sub">Changes save instantly. Press <kbd>/</kbd> to search.</p>
+        </div>
+        <label className="settings-search">
+          <Search size={16} aria-hidden />
+          <input ref={search} className="input" type="search" placeholder="Find a setting…" aria-label="Find a setting" value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && matches[0]) navigate(`/settings/${matches[0].id}`, { replace: true });
+              if (event.key === 'Escape') setQuery('');
+            }} />
+          {query && <button type="button" className="icon-btn" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
+        </label>
+      </header>
       <div className="settings">
         <nav className="card settings-nav" aria-label="Settings sections">
-          {SECTIONS.map((s) => (
-            <button key={s.id} className={cx(section === s.id && 'active')} onClick={() => navigate(`/settings/${s.id}`, { replace: true })}>
-              <s.icon size={16} className={'settings-icon settings-icon--' + s.id} /> {s.label}
-            </button>
-          ))}
+          {GROUPS.map(group => {
+            const items = matches.filter(s => s.group === group);
+            if (!items.length) return null;
+            return <div className="settings-nav-group" key={group}>
+              <span className="settings-nav-title">{group}</span>
+              {items.map(s => (
+                <button key={s.id} className={cx(section === s.id && 'active')} aria-current={section === s.id ? 'page' : undefined}
+                  onClick={() => navigate(`/settings/${s.id}`, { replace: true })}>
+                  <s.icon size={16} className={'settings-icon settings-icon--' + s.id} /> {s.label}
+                </button>
+              ))}
+            </div>;
+          })}
+          {!matches.length && <p className="faint settings-nav-empty">No matching section. Try another word.</p>}
         </nav>
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0 }} ref={body}>
+          <div className="settings-section-head" data-section={current.id}>
+            <current.icon size={22} aria-hidden />
+            <div><h2>{current.label}</h2><p>{current.desc}</p></div>
+          </div>
           {section === 'general' && <GeneralSection />}
           {section === 'player' && <PlayerSection />}
           {section === 'themes' && <><ThemeStyles /><ThemePresets /></>}

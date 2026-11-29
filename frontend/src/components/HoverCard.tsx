@@ -8,6 +8,7 @@ import { call, modernWindows } from '../lib/bridge';
 import { availableEpisodes, countdown, pendingRelease, formatLabel, seasonLabel, statusLabel, titleOf } from '../lib/format';
 import { useSettings } from '../lib/queries';
 import {AudioTags,type HoverAudioProps} from './AudioTags';
+import { TagChip } from './TagChip';
 
 const OPEN_DELAY = 420;
 const CLOSE_DELAY = 140;
@@ -176,7 +177,7 @@ function PreviewCard({
               <Star size={11} fill="currentColor" /> {(media.score / 10).toFixed(1)}
             </span>
           ) : null}
-          <span className="chip">{formatLabel(media.format)}</span>
+          <span className="chip fmt">{formatLabel(media.format)}</span>
           <span className={media.status === 'RELEASING' ? 'chip ok' : 'chip'}>{statusLabel(media.status)}</span>
           {media.isAdult && <span className="chip err">18+</span>}
         </div>
@@ -207,9 +208,7 @@ function PreviewCard({
         {media.genres.length > 0 && (
           <div className="row wrap" style={{ gap: 5 }}>
             {media.genres.slice(0, 5).map((g) => (
-              <span key={g} className="chip">
-                {g}
-              </span>
+              <TagChip key={g} name={g} />
             ))}
           </div>
         )}

@@ -28,6 +28,10 @@ const blockmap = `${installer}.blockmap`;
 const latest = path.join(root, 'release', 'latest.yml');
 const checksum = `${installer}.sha256`;
 
+// Releases carry the app name and version only; never a build-tool label such as "electron-build_AniVerse-v1.2.3".
+const title = `AniVerse ${version} for Windows`;
+for (const name of [tag, title, path.basename(installer)]) if (/electron[-_ ]?build/i.test(name)) fail(`"${name}" is not a proper release name.`);
+
 if (run('git', ['status', '--porcelain'])) fail('commit or stash your changes first.');
 if (run('git', ['rev-parse', '--abbrev-ref', 'HEAD']) !== 'main') fail('release from the main branch.');
 run('git', ['fetch', 'origin', 'main', '--tags']);
@@ -51,9 +55,9 @@ const hash = createHash('sha256').update(readFileSync(installer)).digest('hex');
 writeFileSync(checksum, `${hash}  ${path.basename(installer)}\n`, 'ascii');
 console.log(`AniVerse ${version}: signed by ${sha1}, SHA-256 ${hash}`);
 
-run('git', ['tag', '-a', tag, '-m', `AniVerse ${version}`]);
+run('git', ['tag', '-a', tag, '-m', title]);
 run('git', ['push', 'origin', tag]);
-const gh = spawnSync('gh', ['release', 'create', tag, '--verify-tag', '--latest', '--title', `AniVerse ${version}`, '--notes-file', notes, installer, blockmap, latest, checksum], {
+const gh = spawnSync('gh', ['release', 'create', tag, '--verify-tag', '--latest', '--title', title, '--notes-file', notes, installer, blockmap, latest, checksum], {
   cwd: root,
   stdio: 'inherit',
 });

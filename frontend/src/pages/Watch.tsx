@@ -28,7 +28,7 @@ import { episodeFromUrl, seriesMarkers } from '../../../app/core/sources/text';
 import { playbackHealth, type PlaybackHealth, type PlaybackSample } from '../../../app/shared/playback';
 import type { MediaDetails, ProbeResult, SiteOptions, SourceInfo, Stream, SiteEpisodeCard } from '../../../app/shared/types';
 import { CommentsPanel } from '../components/CommentsPanel';
-import { CatLoader } from '../components/CatLoader';
+import { AnimeLoader } from '../components/AnimeLoader';
 import { Empty, ErrorState, Loading, SourceIcon } from '../components/common';
 import { EpisodeToolkit } from '../components/EpisodeToolkit';
 import { SpoilerGuard } from '../components/SpoilerGuard';
@@ -445,13 +445,13 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
       <>
         <WebSession key={source.partition} source={source} mediaId={media.id} src="about:blank" toolbar={false} suspended={(siteBusy && !needsUser) || !!choosing} onDirectMp4={(url) => setDownload(url ? { scope: downloadScope, url } : null)} onSurfaceError={(error) => setAttachError(error ? siteKey : null)} controls={siteControls} onNavigate={onSiteNavigate} onWebContents={setWebContentsId} />
         {((siteBusy && !needsUser) || choosing) && (
-          <CatLoader label={choosing ?? siteStatus ?? `Loading episode ${episode}…`} hint={slowKey === navKey && !choosing ? `${source.name} is taking a while.` : undefined}>
+          <AnimeLoader label={choosing ?? siteStatus ?? `Loading episode ${episode}…`} hint={slowKey === navKey && !choosing ? `${source.name} is taking a while.` : undefined}>
             {slowKey === navKey && !choosing && (
               <button className="btn sm" style={{ marginTop: 6 }} onClick={() => navKey && setNavDone(navKey)}>
                 Show the site
               </button>
             )}
-          </CatLoader>
+          </AnimeLoader>
         )}
       </>
     );

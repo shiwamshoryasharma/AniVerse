@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+import { TagChip, tagHue } from '../components/TagChip';
 import { CalendarClock, Check, ExternalLink, Heart, Play, Star, TvMinimalPlay } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -86,7 +88,7 @@ function Details({ media }: { media: MediaDetails }) {
             <div className="details-alt selectable">{[media.title.romaji !== title ? media.title.romaji : null, media.title.native].filter(Boolean).join(' · ')}</div>
             <div className="row wrap" style={{ marginBottom: 16 }}>
               {media.genres.map((g) => (
-                <button key={g} className="chip" onClick={() => navigate(`/browse?genres=${encodeURIComponent(g)}`)}>
+                <button key={g} className="chip tag" style={{ '--tag-h': tagHue(g) } as CSSProperties} onClick={() => navigate(`/browse?genres=${encodeURIComponent(g)}`)}>
                   {g}
                 </button>
               ))}
@@ -183,6 +185,22 @@ function Details({ media }: { media: MediaDetails }) {
             <SpoilerGuard key={media.id} label="Synopsis"><p className="synopsis selectable">{media.description ?? 'No synopsis available.'}</p></SpoilerGuard>
           </div>
 
+          {media.tags.length > 0 && (
+            <div className="card card-pad">
+              <h3 style={{ marginTop: 0 }}>Tags</h3>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {media.tags
+                  .filter((t) => !t.isSpoiler)
+                  .slice(0, 16)
+                  .map((t) => (
+                    <span key={t.name} title={`${t.rank}% relevance`}>
+                      <TagChip name={t.name} />
+                    </span>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="card card-pad">
             <div className="row between" style={{ marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Episodes</h3>
@@ -250,7 +268,7 @@ function Details({ media }: { media: MediaDetails }) {
           )}
         </div>
 
-        <aside className="stack">
+        <aside className="stack details-aside">
           <div className="card card-pad">
             <h3 style={{ marginTop: 0 }}>Where to watch</h3>
             {enabledSources.length === 0 ? (
@@ -317,21 +335,6 @@ function Details({ media }: { media: MediaDetails }) {
             </dl>
           </div>
 
-          {media.tags.length > 0 && (
-            <div className="card card-pad">
-              <h3 style={{ marginTop: 0 }}>Tags</h3>
-              <div className="row wrap" style={{ gap: 6 }}>
-                {media.tags
-                  .filter((t) => !t.isSpoiler)
-                  .slice(0, 16)
-                  .map((t) => (
-                    <span key={t.name} className="chip" title={`${t.rank}% relevance`}>
-                      {t.name}
-                    </span>
-                  ))}
-              </div>
-            </div>
-          )}
         </aside>
       </div>
 

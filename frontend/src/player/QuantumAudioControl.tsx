@@ -67,6 +67,7 @@ export function QuantumAudioControl({ video, url, labelled }: { video: RefObject
     </button>
     {open && <div className="player-menu quantum-audio-menu" aria-label="AniVerse Quantum Audio controls">
       <strong>AniVerse Quantum Audio</strong>
+      <small>7.1 spatial surround with 4D bass impact. Stereo sources are upmixed.</small>
       <button className="btn sm" type="button" aria-label="Enable Quantum Audio" aria-pressed={enabled}
         disabled={busy || unavailable} onClick={() => void toggle()}>{busy ? 'Starting…' : enabled ? 'Turn off' : 'Turn on'}</button>
       {unavailable ? <small role="status">Playing original audio.</small> :

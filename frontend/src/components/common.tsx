@@ -9,18 +9,7 @@ export function Logo({ size = 26 }: { size?: number }) {
   const seasonal=useSeasonalVisuals();
   if (isAniVerse2) return <img src="./aniverse2-mark.png" width={size} height={size} alt="" aria-hidden />;
   if(seasonal)return <img className="seasonal-logo" src="./festival-icon.svg" width={size} height={size} alt="" aria-hidden/>;
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
-      <defs>
-        <linearGradient id="lg-av" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="var(--accent-2)" />
-          <stop offset="1" stopColor="var(--accent)" />
-        </linearGradient>
-      </defs>
-      <path d="M14 46 30 14h4l16 32h-8l-4-8.5H26L22 46Zm15-15h6l-3-6.6Z" fill="url(#lg-av)" />
-      <ellipse cx="32" cy="34" rx="25" ry="8" fill="none" stroke="url(#lg-av)" strokeWidth="2.5" transform="rotate(-18 32 34)" opacity=".85" />
-    </svg>
-  );
+  return <img className="brand-mark" src="./aniverse-mark.png" width={size} height={size} alt="" aria-hidden draggable={false} />;
 }
 
 export function Spinner({ size }: { size?: 'sm' | 'lg' }) {
