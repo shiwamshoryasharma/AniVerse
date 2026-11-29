@@ -5,6 +5,13 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.5.1',date:'2026-11-29',title:'Window fix, lighter on memory, smarter downloads',
+   summary:'Fixes the shifted window, trims memory use and makes Download switch to another source when one cannot be saved.',
+   items:[
+    {kind:'fixed',icon:'fix',title:'Window no longer shifts up',description:'The top bar could be cut off and the window buttons could overlap the page because the animated background let the whole window scroll. The window now stays fixed.'},
+    {kind:'improved',icon:'layout',title:'Lower memory and GPU use',description:'Posters and thumbnails load at the size they are shown, the VFX canvas is freed when idle, the animated background pauses while the window is hidden or a video page is open, and rails below the fold are skipped until they scroll into view. Animations and VFX look the same.'},
+    {kind:'fixed',icon:'cast',title:'Download switches to another source',description:'Some sources encrypt their video so only their own player can play it. AniVerse now says so plainly and, in the background, tries your other sources for the same episode until one provides a downloadable copy. It uses the save location you already chose.'},
+   ]},
   {version:'2.5.0',date:'2026-11-29',title:'A premium, anime-style AniVerse',
    summary:'New logo, vivid themes with anime VFX, a redesigned Settings page, true 7.1 Quantum Audio and a security update.',
    items:[

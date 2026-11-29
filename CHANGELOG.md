@@ -2,6 +2,14 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.5.1 Windows · 2026-11-29
+
+- Fix: the window content could shift up (top bar cut off, window buttons over the page) because the animated background let the window scroll. The shell is now clipped and a regression test guards it.
+- Lower memory and GPU use: posters and thumbnails use the smaller AniList sizes, the VFX canvas is released when idle (and capped at 1.5x), the animated background pauses while the window is hidden or a video page is open, the top bar and sidebar no longer blur the moving background, and rails below the fold are skipped until needed.
+- Download from source: a protected (encrypted) stream now gets a plain explanation, and AniVerse tries your other sources for the same episode in the background, reusing your chosen save location, until one provides a downloadable copy.
+
+[Windows release notes](docs/releases/2.5.1.md)
+
 ## 2.5.0 Windows · 2026-11-29
 
 - New AniVerse mascot and logo in the title bar, app icon and loader.

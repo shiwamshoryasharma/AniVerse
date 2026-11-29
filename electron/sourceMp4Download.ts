@@ -20,6 +20,8 @@ type MediaCandidate = {
   headersByUrl?: MediaHeaders[]; maxHeight?: number;
 };
 type Mp4Progress = { received: number; total: number | null };
+/** Lets a caller reuse the destination the user already chose, and name the dialog's parent window. */
+export type SaveOptions = { destination?: string; onDestination?: (path: string) => void; parent?: BrowserWindow };
 
 const maxBytes = 8 * 1024 ** 3;
 const headerBytes = 16 * 1024;
@@ -97,7 +99,7 @@ export class SourceMp4Download {
   }
 
   async saveActive(guest: WebContents, current: () => boolean, filenameContext?: EpisodeDownloadContext,
-    maxHeight?: number): Promise<boolean> {
+    maxHeight?: number, options?: SaveOptions): Promise<boolean> {
     if (!current()) return false;
     const selected = await this.inspect(guest);
     if (!selected || !current()) throw Error('Play a supported video before saving. Some sources restrict downloads.');
@@ -107,7 +109,7 @@ export class SourceMp4Download {
       return !!refreshed && refreshed.identity === selected.identity && refreshed.media === selected.media &&
         (selected.expectedDuration === undefined ? refreshed.expectedDuration === undefined :
           typeof refreshed.expectedDuration === 'number' && Math.abs(refreshed.expectedDuration - selected.expectedDuration) <= 0.5) && current();
-    }, current, filenameContext);
+    }, current, filenameContext, options);
   }
 
   private async inspect(guest: WebContents): Promise<MediaCandidate | null> {
@@ -229,10 +231,11 @@ export class SourceMp4Download {
     validate: () => boolean | Promise<boolean>,
     current: () => boolean = () => !owner.isDestroyed(),
     filenameContext?: EpisodeDownloadContext,
+    options?: SaveOptions,
   ): Promise<boolean> {
     if (process.platform !== 'win32') throw Error('MP4 saving is available on Windows.');
     if (this.busy) throw Error('An MP4 download is already in progress.');
-    const parent = BrowserWindow.fromWebContents(owner.hostWebContents ?? owner);
+    const parent = options?.parent ?? BrowserWindow.fromWebContents(owner.hostWebContents ?? owner);
     if (!parent) return false;
     this.busy = true;
     try {
@@ -240,11 +243,12 @@ export class SourceMp4Download {
       if (episodeName === null) throw Error('The episode filename context is invalid.');
       const basename = path.posix.basename(new URL(selected.url).pathname).slice(0, 96)
         .replace(/[^a-zA-Z0-9 ._-]/g, '_').replace(/\.[a-z0-9]+$/i, '') || 'episode';
-      const { canceled, filePath } = await dialog.showSaveDialog(parent, {
+      const { canceled, filePath } = options?.destination ? { canceled: false, filePath: options.destination } : await dialog.showSaveDialog(parent, {
         title: 'Save MP4 as',
         defaultPath: path.join(this.folder() ?? app.getPath('downloads'), episodeName ?? 'AniVerse - ' + basename + '.mp4'),
         filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
       });
+      if (filePath && !canceled) options?.onDestination?.(filePath);
       if (canceled || !filePath || owner.isDestroyed()) return false;
       if (path.extname(filePath).toLowerCase() !== '.mp4') throw Error('Choose a filename ending in .mp4.');
       if (!await validate()) throw Error('The active video changed before the download started.');

@@ -10,6 +10,7 @@ import { useDismissContinue, useContinue, useHome, useSettings } from '../lib/qu
 import { LatestGrid } from '../components/LatestGrid';
 import { modernWindows } from '../lib/bridge';
 import '../styles/home-startup.css';
+import { coverSize } from '../lib/images';
 
 export function HomePage() {
   const { data, error, refetch, isLoading } = useHome();
@@ -225,7 +226,7 @@ function Hero({ items }: { items: Media[] }) {
         <div className="hero-thumbs">
           {items.slice(0, 7).map((m, i) => (
             <button key={m.id} className={cx('hero-thumb', i === active && 'active')} onClick={() => setIndex(i)} aria-label={`Show ${titleOf(m, lang)}`}>
-              <img src={m.cover} alt="" loading={modernWindows ? 'lazy' : undefined} decoding={modernWindows ? 'async' : undefined} />
+              <img src={coverSize(m.cover, 'medium')} alt="" loading={modernWindows ? 'lazy' : undefined} decoding="async" />
             </button>
           ))}
         </div>
@@ -277,7 +278,7 @@ function TopCharts({ trending, popular, top }: { trending: Media[]; popular: Med
           <HoverPreview key={m.id} media={m}>
           <div className="rank-item" onClick={() => navigate(`/anime/${m.id}`)} role="link" tabIndex={0}>
             <span className="rank-num">{i + 1}</span>
-            <img src={m.cover} alt="" loading="lazy" />
+            <img src={coverSize(m.cover, 'medium')} alt="" loading="lazy" decoding="async" />
             <div style={{ minWidth: 0 }}>
               <div className="name clamp-2">{titleOf(m, lang)}</div>
               <div className="row">
