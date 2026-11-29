@@ -9,6 +9,7 @@ import { useCompletedResults, useSearchDiscovery } from '../lib/useSearchDiscove
 import { Spinner } from './common';
 import { MediaPeek } from './MediaPeek';
 import '../styles/desktop-search.css';
+import { coverSize } from '../lib/images';
 
 export function DesktopSearch() {
   const [text, setText] = useState('');
@@ -103,7 +104,7 @@ export function DesktopSearch() {
           return <div key={media.id} id={listbox + '-' + index} role="option" aria-selected={selection === index}
             className={cx('suggest-item', selection === index && 'active')}
             onMouseEnter={() => setActive(index)} onMouseDown={event => event.preventDefault()} onClick={() => go('/anime/' + media.id)}>
-            {media.cover && <img src={media.cover} loading="lazy" width={36} height={50} alt="" />}
+            {media.cover && <img src={coverSize(media.cover, 'medium')} loading="lazy" decoding="async" width={36} height={50} alt="" />}
             <div className="desktop-search-text">
               <strong className="ellipsis">{title}</strong>
               <span className="ellipsis faint">{info.filter(Boolean).join(' · ')}</span>

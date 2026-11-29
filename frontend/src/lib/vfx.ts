@@ -13,6 +13,8 @@ type Effect = (ctx: CanvasRenderingContext2D, t: number) => boolean; // returns 
 const effects: { born: number; life: number; draw: Effect }[] = [];
 let canvas: HTMLCanvasElement | null = null;
 let raf = 0;
+let idle = 0;
+let fit: (() => void) | null = null;
 
 const reduced = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -27,8 +29,9 @@ function layer() {
   canvas.setAttribute('aria-hidden', 'true');
   Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: '2147483000' });
   document.body.append(canvas);
-  const fit = () => {
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
+  // A 1.5x cap keeps the full-window canvas at about a third less memory than 2x on high-DPI screens.
+  fit = () => {
+    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
     canvas!.width = Math.round(window.innerWidth * ratio);
     canvas!.height = Math.round(window.innerHeight * ratio);
     canvas!.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -36,6 +39,16 @@ function layer() {
   fit();
   window.addEventListener('resize', fit);
   return canvas;
+}
+
+/** Free the full-window canvas shortly after the last effect, so it holds no memory while idle. */
+function release() {
+  if (effects.length || !canvas) return;
+  if (fit) window.removeEventListener('resize', fit);
+  canvas.width = canvas.height = 0;
+  canvas.remove();
+  canvas = null;
+  fit = null;
 }
 
 function frame(now: number) {
@@ -50,10 +63,15 @@ function frame(now: number) {
     if (!alive) effects.splice(index, 1);
   }
   raf = effects.length ? requestAnimationFrame(frame) : 0;
+  if (!effects.length) {
+    window.clearTimeout(idle);
+    idle = window.setTimeout(release, 1200);
+  }
 }
 
 function add(life: number, draw: Effect) {
   if (reduced() || effects.length > 14) return;
+  window.clearTimeout(idle);
   effects.push({ born: performance.now(), life, draw });
   if (!raf) raf = requestAnimationFrame(frame);
 }
@@ -203,4 +221,8 @@ export function startVfx() {
   if (started || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
   started = true;
   document.addEventListener('click', react, { capture: true, passive: true });
+  // Lets premium.css pause the animated backdrop while the window is hidden.
+  const sync = () => { document.documentElement.dataset.windowHidden = String(document.hidden); };
+  document.addEventListener('visibilitychange', sync);
+  sync();
 }

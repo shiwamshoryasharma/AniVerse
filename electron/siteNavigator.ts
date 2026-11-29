@@ -454,6 +454,12 @@ export class SiteNavigator {
   }
 
 
+  /** The media and episode this guest was last verified on (used to look the same episode up elsewhere). */
+  episodeOf(wc: WebContents): { sourceId: string; mediaId: number; episode: number } | null {
+    const context = this.episodeContexts.get(wc.id);
+    return context ? { sourceId: context.sourceId, mediaId: context.mediaId, episode: context.episode } : null;
+  }
+
   /** Captures the verified owned episode so a queued Save As cannot follow a source change. */
   currentEpisodeScope(wc: WebContents, sourceId: string): (() => boolean) | null {
     const context = this.episodeContexts.get(wc.id);

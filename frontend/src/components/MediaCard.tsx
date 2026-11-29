@@ -9,6 +9,7 @@ import { useToast } from '../lib/useToast';
 import { useContextMenu, type MenuItem } from './contextMenuContext';
 import { HoverPreview } from './HoverCard';
 import type {HoverAudioProps} from './AudioTags';
+import { coverSize } from '../lib/images';
 
 interface Props extends HoverAudioProps {
   media: Media;
@@ -69,7 +70,7 @@ export function MediaCard({ media, to, badge, progress, subtitle, onRemove, audi
             <X size={14} />
           </button>
         )}
-        <img src={media.cover} alt="" loading="lazy" decoding="async" />
+        <img src={coverSize(media.cover, 'large')} alt="" loading="lazy" decoding="async" />
         <div className="top">
           {media.score ? (
             <span className="chip glass">

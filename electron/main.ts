@@ -53,6 +53,7 @@ import { UiRenderingPreferences } from './uiRendering';
 import { summarizeGraphics } from '../app/shared/graphics';
 import { DesktopGpuPreferences } from './desktopGpuPreferences';
 import { SourceMp4Download } from './sourceMp4Download';
+import { PROTECTED_MESSAGE, friendlyError, isUnsavable, saveFromAlternatives } from './downloadFallback';
 import { SiteQuantumAudio } from './siteQuantumAudio';
 
 registerSchemes();
@@ -612,14 +613,63 @@ async function bootstrap() {
       if (source && (!source.enabled || source.kind !== 'web')) return false;
       return mp4.saveDirect(mainWindow.webContents, url, source?.url, filenameContext);
     },
-    'player.saveSiteMp4': ({ webContentsId, filenameContext, maxHeight }) => {
+    'player.saveSiteMp4': async ({ webContentsId, filenameContext, maxHeight }) => {
       if (process.platform !== 'win32' || store.isIncognito()) return false;
       const guest = guestFor(webContentsId);
       const source = sessions.sourceForSession(guest.session);
       if (!source?.enabled || source.kind !== 'web' || !source.partition.startsWith('persist:')) return false;
       const current = navigator.currentEpisodeScope(guest, source.id);
       if (!current) return false;
-      return mp4.saveActive(guest, () => current() && sessions.sourceForSession(guest.session)?.url === source.url, filenameContext, maxHeight);
+      const episode = navigator.episodeOf(guest);
+      let destination: string | undefined;
+      try {
+        return await mp4.saveActive(guest, () => current() && sessions.sourceForSession(guest.session)?.url === source.url, filenameContext, maxHeight,
+          { onDestination: (chosen) => { destination = chosen; } });
+      } catch (error) {
+        // This source cannot be saved (e.g. an encrypted playlist). Try the user's other sources in the background.
+        if (!episode || !isUnsavable(error) || store.isPrivate(episode.mediaId) || !mainWindow) throw friendlyError(error);
+        const alternatives = registry.list().filter(s => s.enabled && s.kind === 'web' && s.partition.startsWith('persist:') && s.id !== source.id);
+        const details = alternatives.length ? await anilist.details(episode.mediaId).catch(() => null) : null;
+        if (!details) throw new Error(PROTECTED_MESSAGE + (alternatives.length ? '' : ' Add another source to try its copy of the episode.'));
+        const titles = [...new Set([details.title.english, details.title.romaji, ...details.synonyms.slice(0, 2)].filter((t): t is string => !!t))];
+        const notify = (level: 'info' | 'warn' | 'error', message: string) => emit('app.notice', { level, message });
+        notify('info', PROTECTED_MESSAGE + ' Looking for a downloadable copy on your other sources…');
+        const parent = mainWindow;
+        const saved = await saveFromAlternatives(alternatives, async (alt) => {
+          if (!sessions.allowAttach(alt.partition, alt.url)) return false;
+          const hidden = new BrowserWindow({ show: false, width: 1280, height: 720, webPreferences: {
+            partition: alt.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false,
+            nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, backgroundThrottling: false } });
+          const wc = hidden.webContents;
+          const mute = setInterval(() => { if (!wc.isDestroyed()) wc.setAudioMuted(true); }, 250);
+          try {
+            wc.setAudioMuted(true);
+            sessions.manageGuest(wc, alt);
+            navigator.attach(wc);
+            const opened = await Promise.race([
+              navigator.openEpisode(wc, alt, { webContentsId: wc.id, sourceId: alt.id, mediaId: episode.mediaId, titles, episode: episode.episode, focus: true }),
+              new Promise<null>(resolve => setTimeout(() => resolve(null), 75_000)),
+            ]);
+            if (!opened?.ok) return false;
+            const scope = navigator.currentEpisodeScope(wc, alt.id);
+            if (!scope) return false;
+            // Wait for the player to hold decodable video before the downloader inspects it.
+            for (const end = Date.now() + 25_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 1000))) {
+              const ready = await Promise.all(wc.mainFrame.framesInSubtree.map(frame => frame.executeJavaScript(
+                "!!([...document.querySelectorAll('video')].find(v => v.readyState >= 2 && v.videoWidth))").catch(() => false)));
+              if (ready.some(Boolean)) break;
+            }
+            return await mp4.saveActive(wc, () => scope() && !hidden.isDestroyed(), filenameContext, maxHeight,
+              { destination, onDestination: (chosen) => { destination = chosen; }, parent });
+          } finally {
+            clearInterval(mute);
+            if (!hidden.isDestroyed()) hidden.destroy();
+          }
+        }, notify, () => parent.isDestroyed());
+        if (!saved) throw new Error(PROTECTED_MESSAGE + ' None of your other sources could provide this episode as a downloadable video.');
+        notify('info', `Saved from ${saved.name}.`);
+        return true;
+      }
     },
     'player.quantum': (input) => process.platform === 'win32'
       ? quantum.request(guestFor(input.webContentsId), input) : { state: 'off' },

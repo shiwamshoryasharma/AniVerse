@@ -26,11 +26,14 @@
 [data-style='paper'] { --pm-glass: color-mix(in srgb, var(--surface) 84%, transparent); --pm-glass-strong: color-mix(in srgb, var(--surface) 95%, transparent); }
 
 /* ---------------------------------------------------------------- ambient backdrop */
-.app { position: relative; isolation: isolate; background: var(--bg); }
+/* The backdrop is larger than the window for its slow drift, so the shell must clip it: an overflowing
+   shell can scroll programmatically (focus, scrollIntoView) and shift the whole window up. */
+html { overflow: clip; }
+.app { position: relative; isolation: isolate; background: var(--bg); overflow: clip; }
 .app::before {
   content: '';
   position: absolute;
-  inset: -12%;
+  inset: -6%;
   z-index: -1;
   pointer-events: none;
   background:
@@ -42,6 +45,8 @@
   animation: pm-drift 34s ease-in-out infinite alternate;
   will-change: transform;
 }
+/* Save GPU while the window is hidden or a video page is open. */
+[data-window-hidden='true'] .app::before, .app:has(.watch)::before { animation-play-state: paused; }
 @keyframes pm-drift {
   to { transform: translate3d(2.5%, 1.5%, 0) rotate(1.2deg) scale(1.04); }
 }
@@ -67,12 +72,11 @@
 
 /* ---------------------------------------------------------------- glass chrome */
 .topbar {
-  background: var(--pm-glass) !important;
-  backdrop-filter: blur(20px) saturate(1.5);
+  background: color-mix(in srgb, var(--bg-2) 88%, transparent) !important;
   border-bottom: 1px solid transparent;
   border-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 42%, transparent), color-mix(in srgb, var(--pm-b) 36%, transparent), transparent) 1;
 }
-.rail { background: var(--pm-glass) !important; backdrop-filter: blur(18px) saturate(1.4); }
+.rail { background: color-mix(in srgb, var(--bg-2) 86%, transparent) !important; }
 .rail-item { transition: background 0.18s, color 0.18s, transform 0.3s var(--pm-ease), box-shadow 0.2s; }
 .rail-item:hover { transform: translateX(3px); }
 .rail-item.active {
@@ -226,6 +230,10 @@ button.chip.tag:hover, .chip.tag:hover {
   .desktop-search .desktop-search-popover.suggest { grid-template-columns: minmax(0, 1fr); }
   .desktop-search-detail { display: none; }
 }
+
+/* ---------------------------------------------------------------- off-screen work */
+/* Rails below the fold skip layout and paint until they scroll near the viewport. */
+.section { content-visibility: auto; contain-intrinsic-size: auto 360px; }
 
 /* ---------------------------------------------------------------- hero / details polish */
 .hero .cta, .details-head .cta { box-shadow: 0 10px 34px -8px var(--accent-glow), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
