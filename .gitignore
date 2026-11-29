@@ -45,3 +45,9 @@ android/.gradle/
 android/.kotlin/
 
 config/android-signing/
+
+# Signing keys must never be committed
+*.pfx
+*.p12
+*.key
+.key
