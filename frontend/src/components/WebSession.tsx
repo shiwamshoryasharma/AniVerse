@@ -57,7 +57,7 @@ function publicSiteMp4(current: string, source: SourceInfo): string | null {
   return null;
 }
 
-export function WebSession({ source, src, referrer, toolbar = true, extra, onNavigate, onWebContents, controls }: WebSessionProps) {
+export function WebSession({ source, src, referrer, toolbar = true, suspended = false, extra, onNavigate, onWebContents, controls }: WebSessionProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<WebviewElement | null>(null);
   const ready = useRef(false);
@@ -164,7 +164,7 @@ export function WebSession({ source, src, referrer, toolbar = true, extra, onNav
   });
 
   return (
-    <div className={cx('websession', fullscreen && 'fs')} style={fullscreen ? { position: 'fixed', inset: 0, zIndex: 200 } : undefined}>
+    <div className={cx('websession', fullscreen && 'fs', suspended && 'websession-suspended')} aria-hidden={suspended || undefined} inert={suspended || undefined} style={fullscreen ? { position: 'fixed', inset: 0, zIndex: 200 } : undefined}>
       {toolbar && !fullscreen && (
         <div className="websession-bar">
           <button className="icon-btn xs" aria-label="Back" disabled={!nav.back} onClick={() => act((el) => el.goBack())}>

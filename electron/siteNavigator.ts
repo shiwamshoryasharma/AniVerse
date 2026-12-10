@@ -4,7 +4,7 @@ import type { Store } from '../app/core/db/store';
 import { isChallengeTitle } from '../app/core/net/cloudflare';
 import { parseRecipes, recipeFor, type RecipeBook, type SiteRecipe } from '../app/core/sources/recipes';
 import type { SourceRegistry } from '../app/core/sources/registry';
-import { episodeFromUrl, seriesMarkers } from '../app/core/sources/text';
+import { episodeFromUrl, isSourceCatalogueUrl, seriesMarkers } from '../app/core/sources/text';
 import { buildSearchUrl, siteDomain } from '../app/core/sources/web';
 import { sleep } from '../app/core/util';
 import { desktopAudioOptions } from './desktopSiteAudio';
@@ -90,7 +90,15 @@ export function searchQueries(titles: string[]): string[] {
   const add = (q: string) => {
     if (q.length >= 3 && !out.some((x) => x.toLowerCase() === q.toLowerCase())) out.push(q);
   };
-  if (titles[0]) add(clean(titles[0]));
+  if (titles[0]) {
+    const lead = titles[0];
+    add(clean(lead));
+    const markers = seriesMarkers(lead);
+    if (markers.season !== null) {
+      add(markers.title.replace(/[’´]/g, "'").trim());
+      add(clean(markers.title));
+    }
+  }
   for (const title of titles.slice(1,5)) add(clean(title));
   const head = titles[0]?.split(/\s*[:–—]\s*|\s+-\s+/)[0] ?? '';
   if (head.length >= 4) add(clean(head));
@@ -323,6 +331,9 @@ export class SiteNavigator {
       if (alive()) this.emit({ webContentsId: wc.id, sourceId: source.id, message });
     };
     const N = req.episode;
+    const season = req.titles.map(title => seriesMarkers(title).season).find(value => value !== null) ?? 1;
+    const titleCheck = () => this.page<{ score: number; checked: number; conflict?: boolean }>(wc, { op: 'titleCheck', titles: req.titles, season });
+    const wrongPage = async () => isSourceCatalogueUrl(wc.getURL()) || !!(await titleCheck())?.conflict;
     const recipe = recipeFor(this.book(), source.host);
     const cache = recipe?.cacheLinks !== false;
     const method = this.navigationMethod(source, req.mediaId, recipe);
@@ -345,6 +356,7 @@ export class SiteNavigator {
     const finish = async (ok: boolean, via: OpenEpisodeResult['via'], message: string | null): Promise<OpenEpisodeResult> => {
       if (!alive()) return fail(null, via);
       const url = wc.getURL();
+      if (ok && await wrongPage()) return fail('The source opened a catalogue or a different season.', via, 'not-found');
       if(ok&&alive()&&(await this.page<{missing:boolean}>(wc,{op:'availability'}))?.missing)return fail('This source no longer has the requested page.',via,'not-found');
       if (!alive()) return fail(null, via);
       if (ok && cache && this.onSite(source, url)) {
@@ -407,9 +419,12 @@ export class SiteNavigator {
       if (links[N]) {
         status(`Loading episode ${N}…`);
         await this.load(wc, links[N], alive, status);
-        return await finish(true, 'cache', null);
+        if (!alive()) return fail(null);
+        if (!await wrongPage()) return await finish(true, 'cache', null);
+        if (cache) this.store.clearSiteLinks(source.id, req.mediaId);
+        titlePage = pinned ?? null;
       }
-      const derived = deriveEpisodeUrl(links, N);
+      const derived = links[N] ? null : deriveEpisodeUrl(links, N);
       if (derived) {
         status(`Loading episode ${N}…`);
         await this.load(wc, derived, alive, status);
@@ -483,7 +498,7 @@ export class SiteNavigator {
   }
 
   private async searchTitle(wc: WebContents, source: SourceInfo, recipe: SiteRecipe | null, req: OpenEpisodeRequest, alive: () => boolean, status: (m: string | null) => void, method: NavigationMethod | null): Promise<string | null> {
-    const season = Math.max(1, ...req.titles.map((t) => seriesMarkers(t).season ?? 1));
+    const season = req.titles.map(title => seriesMarkers(title).season).find(value => value !== null) ?? 1;
     const titleSelector = recipeSelector(recipe, 'titleLink');
     // Make sure discovery (OpenSearch / GET form / SearchAction) has had a chance first.
     if (!this.registry.get(source.id).searchTemplate && !this.store.isPrivate(req.mediaId)) await this.registry.discover(source.id).catch(() => null);
@@ -520,8 +535,8 @@ export class SiteNavigator {
           await this.settle(wc, alive, 1800, status);
         }
         if (!alive()) return null;
-        const check = await this.page<{ score: number; checked: number }>(wc, { op: 'titleCheck', titles: req.titles, season });
-        if (!check || check.checked === 0 || check.score >= 0.6) {
+        const check = await this.page<{ score: number; checked: number; conflict?: boolean }>(wc, { op: 'titleCheck', titles: req.titles, season });
+        if (!isSourceCatalogueUrl(wc.getURL()) && !check?.conflict && (!check || check.checked === 0 || check.score >= 0.6)) {
           if (method && hit.selector) method.titleLink = hit.selector;
           return wc.getURL();
         }

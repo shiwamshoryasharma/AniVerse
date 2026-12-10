@@ -12,11 +12,13 @@ type Effect = (ctx: CanvasRenderingContext2D, t: number) => boolean; // returns 
 
 const effects: { born: number; life: number; draw: Effect }[] = [];
 let canvas: HTMLCanvasElement | null = null;
+let context: CanvasRenderingContext2D | null = null;
 let raf = 0;
 let idle = 0;
 let fit: (() => void) | null = null;
 
-const reduced = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let systemMotion: MediaQueryList | undefined;
+const reduced = () => document.documentElement.dataset.motion === 'reduce' || (systemMotion ??= matchMedia('(prefers-reduced-motion: reduce)')).matches;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const tokens = () => {
   const style = getComputedStyle(document.documentElement);
@@ -24,21 +26,24 @@ const tokens = () => {
 };
 
 function layer() {
-  if (canvas) return canvas;
+  if (canvas) return context;
   canvas = document.createElement('canvas');
+  context = canvas.getContext('2d');
+  if (!context) { canvas = null; return null; }
   canvas.setAttribute('aria-hidden', 'true');
   Object.assign(canvas.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: '2147483000' });
   document.body.append(canvas);
-  // A 1.5x cap keeps the full-window canvas at about a third less memory than 2x on high-DPI screens.
+  // The backing store stays under one million pixels on high-resolution displays.
   fit = () => {
-    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
-    canvas!.width = Math.round(window.innerWidth * ratio);
-    canvas!.height = Math.round(window.innerHeight * ratio);
-    canvas!.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const { innerWidth, innerHeight } = window;
+    const ratio = Math.min(1.5, window.devicePixelRatio || 1, Math.sqrt(1_000_000 / (innerWidth * innerHeight)));
+    canvas!.width = Math.floor(innerWidth * ratio);
+    canvas!.height = Math.floor(innerHeight * ratio);
+    context!.setTransform(ratio, 0, 0, ratio, 0, 0);
   };
   fit();
   window.addEventListener('resize', fit);
-  return canvas;
+  return context;
 }
 
 /** Free the full-window canvas shortly after the last effect, so it holds no memory while idle. */
@@ -48,11 +53,22 @@ function release() {
   canvas.width = canvas.height = 0;
   canvas.remove();
   canvas = null;
+  context = null;
   fit = null;
 }
 
+function clearEffects() {
+  cancelAnimationFrame(raf);
+  window.clearTimeout(idle);
+  raf = 0;
+  effects.length = 0;
+  release();
+}
+
 function frame(now: number) {
-  const context = layer().getContext('2d')!;
+  if (document.hidden || reduced()) { clearEffects(); return; }
+  const context = layer();
+  if (!context) { clearEffects(); return; }
   context.clearRect(0, 0, window.innerWidth, window.innerHeight);
   for (let index = effects.length - 1; index >= 0; index--) {
     const effect = effects[index];
@@ -65,12 +81,12 @@ function frame(now: number) {
   raf = effects.length ? requestAnimationFrame(frame) : 0;
   if (!effects.length) {
     window.clearTimeout(idle);
-    idle = window.setTimeout(release, 1200);
+    idle = window.setTimeout(release, 180);
   }
 }
 
 function add(life: number, draw: Effect) {
-  if (reduced() || effects.length > 14) return;
+  if (document.hidden || reduced() || effects.length >= 12) return;
   window.clearTimeout(idle);
   effects.push({ born: performance.now(), life, draw });
   if (!raf) raf = requestAnimationFrame(frame);
@@ -189,7 +205,24 @@ export function sfx(x: number, y: number, text: string, color: string) {
 const WORDS = ['ドン!', 'カチッ', 'ポン', 'ズザッ', 'パッ'];
 const target = (event: Event) => (event.target instanceof Element ? event.target : null);
 
+function slash(x: number, y: number, color: string) {
+  add(340, (ctx, t) => {
+    ctx.translate(x, y);
+    ctx.rotate(-0.35);
+    ctx.globalAlpha = Math.sin(t * Math.PI) * 0.9;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2 * (1 - t);
+    const spread = 24 + easeOut(t) * 40;
+    ctx.beginPath();
+    ctx.moveTo(-spread, 10);
+    ctx.quadraticCurveTo(-spread / 2, -20, spread, -8);
+    ctx.stroke();
+    return true;
+  });
+}
+
 function react(event: MouseEvent) {
+  if (document.hidden || reduced()) return;
   const el = target(event);
   const hit = el?.closest<HTMLElement>('.btn, .rail-item, .settings-nav button, .chip, .switch, .seg button, .tab, .gpu-tab, .ep-cell, .theme-style, .av2-theme-option, .icon-btn');
   if (!hit || hit.matches(':disabled, [aria-disabled="true"]') || hit.closest('.player, .player-menu')) return;
@@ -200,6 +233,7 @@ function react(event: MouseEvent) {
   if (hit.matches('.btn.primary, .theme-style, .av2-theme-option')) {
     burst(x, y, accent, 1.15);
     puffs(x, y, soft);
+    slash(x, y, soft);
     sfx(x, y, WORDS[0], soft);
   } else if (hit.matches('.btn')) {
     burst(x, y, accent, 0.75);
@@ -222,7 +256,10 @@ export function startVfx() {
   started = true;
   document.addEventListener('click', react, { capture: true, passive: true });
   // Lets premium.css pause the animated backdrop while the window is hidden.
-  const sync = () => { document.documentElement.dataset.windowHidden = String(document.hidden); };
+  const sync = () => {
+    document.documentElement.dataset.windowHidden = String(document.hidden);
+    if (document.hidden) clearEffects();
+  };
   document.addEventListener('visibilitychange', sync);
   sync();
 }

@@ -25,6 +25,21 @@
 [data-accent='festival'] { --pm-b: #b36bff; --pm-c: #ffd477; }
 [data-style='paper'] { --pm-glass: color-mix(in srgb, var(--surface) 84%, transparent); --pm-glass-strong: color-mix(in srgb, var(--surface) 95%, transparent); }
 
+:root[data-style][data-layout][data-seasonal-theme='holiday'] {
+  --bg: #0b1514; --bg-2: #10201d; --surface: #162923; --surface-2: #20392e; --surface-3: #284737; --surface-hover: #305440;
+  --text: #fff4e1; --text-2: #d4e1d6; --text-3: #a9c2b3; --line: #c0e6cb25; --line-2: #c0e6cb44;
+  --accent: #ff858d; --accent-2: #ffe2a2; --accent-ink: #351619; --accent-soft: #ff858d26; --accent-glow: #ff858d3c;
+  --pm-b: #69cba0; --pm-c: #ffc367; --av2-page-wash: radial-gradient(ellipse at top right, #d6344638, transparent 58%);
+  color-scheme: dark;
+}
+:root[data-style][data-layout][data-seasonal-theme='new-year'] {
+  --bg: #101424; --bg-2: #181e33; --surface: #222941; --surface-2: #2c3651; --surface-3: #384365; --surface-hover: #424f76;
+  --text: #fff7de; --text-2: #d6def5; --text-3: #b3bfdf; --line: #d6def529; --line-2: #d6def548;
+  --accent: #ffd680; --accent-2: #fbebc2; --accent-ink: #352510; --accent-soft: #ffd68026; --accent-glow: #ffd68040;
+  --pm-b: #a69dfd; --pm-c: #ffcf7a; --av2-page-wash: radial-gradient(ellipse at top right, #7461db45, transparent 60%);
+  color-scheme: dark;
+}
+
 /* ---------------------------------------------------------------- ambient backdrop */
 /* The backdrop is larger than the window for its slow drift, so the shell must clip it: an overflowing
    shell can scroll programmatically (focus, scrollIntoView) and shift the whole window up. */
@@ -43,16 +58,40 @@ html { overflow: clip; }
     radial-gradient(38vmax 30vmax at 68% 104%, color-mix(in srgb, var(--pm-c) 18%, transparent), transparent 72%),
     radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1.6px) 0 0 / 26px 26px;
   animation: pm-drift 34s ease-in-out infinite alternate;
-  will-change: transform;
 }
 /* Save GPU while the window is hidden or a video page is open. */
-[data-window-hidden='true'] .app::before, .app:has(.watch)::before { animation-play-state: paused; }
+[data-window-hidden='true'] .app::before, .app:has(.watch, .screen > .player)::before { animation: none; }
+[data-window-hidden='true'] :is(.brand-mark, .av-loader *) { animation-play-state: paused; }
 @keyframes pm-drift {
   to { transform: translate3d(2.5%, 1.5%, 0) rotate(1.2deg) scale(1.04); }
 }
 .main, [data-style] .main, [data-desktop-theme='midnight'][data-style] .main, [data-accent='festival'] .main { background: transparent !important; }
 
+/* One clipped layer gives the Holiday theme snowfall without per-flake elements. */
+[data-seasonal-theme='holiday'] .app::after {
+  content: '';
+  position: absolute;
+  inset: var(--topbar) 0 auto;
+  height: min(360px, 45dvh);
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.65;
+  background:
+    radial-gradient(circle at 15px 14px, #fff9e8dc 1.2px, transparent 2px) 0 0 / 53px 42px,
+    radial-gradient(circle at 30px 55px, #fff9e8a6 1px, transparent 1.8px) 13px 0 / 83px 84px,
+    radial-gradient(circle at 48px 24px, #fff9e8e6 1.8px, transparent 2.8px) -16px 15px / 131px 84px;
+  mask-image: linear-gradient(transparent, #000 35%, #0009 65%, transparent);
+  animation: holiday-snow 18s linear infinite;
+}
+@keyframes holiday-snow { from { transform: translateY(-84px); } }
+[data-window-hidden='true'] .app::after { animation-play-state: paused; }
+[data-seasonal-theme='holiday'] .app:has(.watch, .screen > .player)::after { display: none; }
+[data-motion='reduce'][data-seasonal-theme='holiday'] .app::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { [data-seasonal-theme='holiday'] .app::after { animation: none; } }
+
 /* ---------------------------------------------------------------- brand */
+.topbar .brand { flex: 0 0 auto; }
+.brand .word { white-space: nowrap; }
 .brand-mark {
   border-radius: 10px;
   object-fit: cover;
@@ -121,7 +160,8 @@ html { overflow: clip; }
 }
 .card:hover { border-color: color-mix(in srgb, var(--accent) 38%, var(--line-2)); }
 .mcard { transition: transform 0.35s var(--pm-ease), filter 0.25s; }
-.mcard:hover { transform: translateY(-5px) scale(1.025); z-index: 2; }
+.mcard:is(:hover, :focus-visible) { z-index: 2; }
+.mcard:hover { transform: translateY(-5px) scale(1.025); }
 .mcard-poster { border-radius: var(--radius-lg); transition: box-shadow 0.3s, border-color 0.3s; box-shadow: 0 10px 26px -16px #000c; }
 .mcard:hover .mcard-poster { box-shadow: 0 18px 38px -14px var(--accent-glow), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 .mcard-poster::after {
@@ -140,11 +180,11 @@ html { overflow: clip; }
   color: transparent;
 }
 h3 { letter-spacing: -0.01em; }
-.section-head h2, .section-head h3 { position: relative; padding-left: 12px; }
-.section-head h2::before, .section-head h3::before {
+.section-head :is(h2, h3) { position: relative; padding-inline-start: 12px; }
+.section-head :is(h2, h3)::before {
   content: '';
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 12%;
   bottom: 12%;
   width: 4px;
@@ -233,7 +273,15 @@ button.chip.tag:hover, .chip.tag:hover {
 
 /* ---------------------------------------------------------------- off-screen work */
 /* Rails below the fold skip layout and paint until they scroll near the viewport. */
-.section { content-visibility: auto; contain-intrinsic-size: auto 360px; }
+.section:not(:hover, :focus-within) { content-visibility: auto; contain-intrinsic-size: auto 360px; }
+.section:is(:hover, :focus-within):has(.mcard, .rail-arrows) { position: relative; z-index: 3; }
+.rail-track {
+  padding: 13px 9px 14px;
+  margin: -13px -9px -8px;
+  scroll-padding-inline: 9px;
+}
+.rail-arrows { flex: none; position: relative; z-index: 2; margin-inline-end: 4px; }
+.rail-arrows .icon-btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 
 /* ---------------------------------------------------------------- hero / details polish */
 .hero .cta, .details-head .cta { box-shadow: 0 10px 34px -8px var(--accent-glow), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
@@ -243,6 +291,14 @@ button.chip.tag:hover, .chip.tag:hover {
 
 /* Fill dead space: let rails and grids use the full page width on very wide windows. */
 .page { max-width: min(2200px, 100%); }
+.main, .page :is(.section, .section-head, .card, .input, .settings-content) { min-inline-size: 0; }
+.section-head, .watch-heading { flex-wrap: wrap; }
+.section-head :is(h2, h3), .settings-section-head > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.watch-heading > div:first-child { flex: 1 1 16rem; }
+.player-inputs > .grow { flex: 1 1 13rem; }
+.player-subtitle-input { width: min(260px, 100%); }
+.setting .input { width: min(300px, 100%); }
+.episode-cast-dialog .row > input { min-inline-size: min(14rem, 100%); }
 
 /* ---------------------------------------------------------------- AniVerse VFX loader */
 .av-loader { gap: 8px; background:
@@ -311,6 +367,11 @@ button.chip.tag:hover, .chip.tag:hover {
 .setting:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .setting[hidden], .settings-group[hidden] { display: none !important; }
 @media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .settings-nav { position: static; max-height: none; } .settings-nav-group { flex-direction: row; flex-wrap: wrap; } .settings-nav-title { width: 100%; } }
+@media (max-width: 700px) {
+  .setting { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .settings-section-head { padding-inline: 12px; }
+  .watch-heading > div:first-child { flex-basis: 100%; }
+}
 
 /* Theme picker cards: bigger, glowing, with a live accent strip. */
 .theme-styles { gap: 18px; }

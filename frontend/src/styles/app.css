@@ -1780,6 +1780,7 @@ button.chip.off {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.websession-suspended { visibility: hidden; pointer-events: none; }
 .websession-host {
   flex: 1;
   position: relative;

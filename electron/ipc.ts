@@ -3,6 +3,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { AppError, errorMessage } from '../app/core/util';
 import { upscaleSchema } from '../app/shared/upscale';
+import { SEASONAL_MODES } from '../app/shared/seasonal';
 import { RPC_CHANNEL, type RpcContract, type RpcError, type RpcMethod } from '../app/shared/rpc';
 
 const id = z.number().int().positive();
@@ -70,6 +71,8 @@ const settingsPatch = z
         titleLanguage: z.enum(['english', 'romaji', 'native']),
         showAdult: z.boolean(),
         spoilerShield: z.boolean(),
+        holidayTheme: z.enum(SEASONAL_MODES),
+        newYearTheme: z.enum(SEASONAL_MODES),
       })
       .partial(),
     player: z
@@ -235,6 +238,12 @@ export const schemas: { [M in RpcMethod]: z.ZodType<RpcContract[M][0]> } = {
   'settings.set': settingsPatch as z.ZodType<RpcContract['settings.set'][0]>,
 
   'player.openFile': none,
+  'vlc.adapters': none,
+  'vlc.openFile': z.object({ url: z.string().max(100).regex(/^media:\/\/local\/[a-f0-9]{32}\.[a-z0-9]+$/i), address: z.ipv4() }).strict(),
+  'vlc.prepare': z.object({ webContentsId: id, address: z.ipv4() }).strict(),
+  'vlc.play': z.object({ ticket: z.uuid() }).strict(),
+  'vlc.ready': z.object({ ticket: z.uuid() }).strict(),
+  'vlc.stop': z.object({ id: z.uuid() }).strict(),
   'player.mp4Folder': z.object({ action: z.enum(['get', 'choose', 'reset']) }),
 
   'player.saveMp4': z.object({ url, sourceId: text(200).min(1).optional(), filenameContext }).strict(),

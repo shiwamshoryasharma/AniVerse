@@ -1,6 +1,23 @@
 import {expect,it} from 'vitest';
 import {broaderSearch,discoveryScore} from '../../app/core/metadata/search';
 import {searchQueries} from '../../electron/siteNavigator';
+import type { MediaCard } from '../../app/shared/types';
+import { rankSuggestions } from '../../frontend/src/lib/searchDiscovery';
+
+it('ranks shared recommendations above genre-only matches and fills with eligible trending titles', () => {
+  const card = (id: number, genres: string[], extra: Partial<MediaCard> = {}) => ({ id, genres, ...extra }) as MediaCard;
+  const recent = [card(1, ['Drama']), card(2, ['Drama', 'Romance'])];
+  const exactGenre = card(3, ['Drama', 'Romance']);
+  const related = card(4, ['Adventure']);
+  const trending = card(5, ['Sports']);
+  const excluded = card(6, ['Drama']);
+  const mature = card(7, ['Drama'], { isAdult: true });
+  const upcoming = card(8, ['Drama'], { status: 'NOT_YET_RELEASED' });
+  const items = rankSuggestions([trending, exactGenre, excluded, mature, upcoming, related], recent,
+    [[related, excluded, mature, upcoming], [related]], new Set([6]), false);
+  expect(items.personalized).toBe(true);
+  expect(items.items.map(({ id }) => id)).toEqual([4, 3, 5]);
+});
 it('ranks exact, partial and typo discovery matches while accepting native/romaji aliases',()=>{
  expect(discoveryScore('cowboy beebop',['Cowboy Bebop'])).toBeGreaterThan(discoveryScore('cowboy beebop',['Cowboy Adventures']));
  expect(discoveryScore('cowboy',['Cowboy Bebop'])).toBeGreaterThan(0.9);

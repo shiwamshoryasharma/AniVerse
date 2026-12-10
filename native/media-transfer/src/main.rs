@@ -1,5 +1,6 @@
 mod dash;
 mod hls;
+mod lan;
 mod media;
 mod remux;
 mod transfer;
@@ -225,7 +226,7 @@ fn selection(request: &Request) -> Result<remux::Selection, RpcError> {
     })
 }
 fn main() -> ExitCode {
-    let result = run();
+    let result = if std::env::args().nth(1).as_deref() == Some("vlc-serve") { lan::run() } else { run() };
     match result {
         Ok(()) => publish(json!({"done": true})),
         Err(error) => {

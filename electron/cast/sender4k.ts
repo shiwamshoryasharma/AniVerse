@@ -44,6 +44,17 @@ export function mirrorTranscodeArgs(upscale: boolean, encoder: Encoder): string[
     '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', 'segment-%06d.m4s', '-hls_flags', 'delete_segments+independent_segments+temp_file', 'index.m3u8'];
 }
 
+const vlcArgs = [
+  '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe',
+  '-probesize', '65536', '-analyzeduration', '500000', '-fflags', '+genpts', '-f', 'webm', '-i', 'pipe:0',
+  '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+  '-vf', 'fps=20,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p',
+  '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '3',
+  '-b:v', '2200k', '-maxrate', '2500k', '-bufsize', '2500k', '-g', '20',
+  '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-f', 'mpegts', '-muxdelay', '0', '-flush_packets', '1',
+  '-fs', '1610612736', 'stream.ts',
+];
+
 export class Sender4K {
   private child: ChildProcess | null = null;
   private folder: string | null = null;
@@ -116,11 +127,11 @@ export class Sender4K {
     } catch (error) { await this.stop(); throw error; }
   }
 
-  async beginMirror(upscale: boolean, options: UpscaleSettings): Promise<{ ready: Promise<SenderSession>; write: (bytes: Uint8Array) => Promise<void> }> {
+  async beginMirror(upscale: boolean, options: UpscaleSettings, vlc = false): Promise<{ ready: Promise<SenderSession>; write: (bytes: Uint8Array) => Promise<void> }> {
     await this.stop();
     const generation = ++this.generation;
     if (!this.capabilities().available) throw new Error('Embedded media tools are missing.');
-    const selected = await this.chooseEncoder();
+    const selected = vlc ? 'libx265' : await this.chooseEncoder();
     if (generation !== this.generation) throw new Error('Website casting was cancelled.');
     const encoder: Encoder = upscale ? selected : selected === 'libx265' ? 'libx264' : selected.replace('hevc_', 'h264_') as Encoder;
     await mkdir(this.cache, { recursive: true });
@@ -132,18 +143,27 @@ export class Sender4K {
       await writeFile(path.join(folder, 'shader.glsl'), shaders.join('\n\n'));
     }
     if (generation !== this.generation) throw new Error('Website casting was cancelled.');
-    const child = spawn(path.join(this.tools, 'ffmpeg.exe'), mirrorTranscodeArgs(upscale, encoder), { cwd: folder, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+    const child = spawn(path.join(this.tools, 'ffmpeg.exe'), vlc ? vlcArgs : mirrorTranscodeArgs(upscale, encoder), { cwd: folder, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
     this.child = child;
     let failed = false;
     child.stdin?.on('error', () => { failed = true; });
     child.once('error', () => { failed = true; });
     child.stderr?.on('data', () => undefined);
-    child.once('exit', (code) => { if (generation === this.generation && this.active && code !== 0) this.error('Website capture encoding stopped. Stop casting and retry.'); });
+    child.once('exit', (code) => { if (generation === this.generation && this.active && (vlc || code !== 0)) this.error(vlc ? 'The VLC encoder stopped.' : 'Website capture encoding stopped. Stop casting and retry.'); });
     const ready = (async () => {
       const deadline = Date.now() + 45000;
       while (Date.now() < deadline) {
         if (generation !== this.generation) throw new Error('Website casting was cancelled.');
         if (failed || child.exitCode !== null) throw new Error('The captured player could not be encoded. Original playback is unchanged.');
+        if (vlc) {
+          const bytes = (await stat(path.join(folder, 'stream.ts')).catch(() => null))?.size ?? 0;
+          if (bytes >= 18_800) {
+            this.active = { folder, width: 1280, height: 720, duration: 0, startAt: 0, encoder };
+            return this.active;
+          }
+          await new Promise(resolve => setTimeout(resolve, 150));
+          continue;
+        }
         const playlist = await readFile(path.join(folder, 'index.m3u8'), 'utf8').catch(() => '');
         if ((playlist.match(/segment-\d+\.m4s/g) ?? []).length >= 2) {
           this.active = { folder, width: upscale ? 3840 : 1920, height: upscale ? 2160 : 1080, duration: 0, startAt: 0, encoder };

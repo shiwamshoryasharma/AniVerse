@@ -24,7 +24,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { usePrivacy, useWatchSources } from '../lib/privacy';
 import { PrivateTitleButton } from '../components/Privacy';
 import { SourceFallback, shouldFallback } from '../../../app/shared/sourceFallback';
-import { episodeFromUrl, seriesMarkers } from '../../../app/core/sources/text';
+import { episodeFromUrl, isSourceCatalogueUrl, seriesMarkers } from '../../../app/core/sources/text';
 import { playbackHealth, type PlaybackHealth, type PlaybackSample } from '../../../app/shared/playback';
 import type { MediaDetails, ProbeResult, SiteOptions, SourceInfo, Stream, SiteEpisodeCard } from '../../../app/shared/types';
 import { CommentsPanel } from '../components/CommentsPanel';
@@ -36,13 +36,14 @@ import { EpisodePanel } from '../components/EpisodePanel';
 import { ReleasePanel } from '../components/ReleasePanel';
 import { PlaybackRescue } from '../components/PlaybackRescue';
 import { WebSession, type WebSessionControls } from '../components/WebSession';
-import { call, errorText, modernWindows, onEvent } from '../lib/bridge';
+import { call, errorText, isAniVerse2, modernWindows, onEvent } from '../lib/bridge';
 import { availableEpisodes, countdown, cx, formatLabel, mediaRefOf, pendingRelease, snapshotOf, statusLabel, titleOf } from '../lib/format';
 import { keys, useDetails, useLibraryState, useMarkWatched, useMatch, useSaveProgress, useSettings, useStreams, useToggleFavourite, useUpdateSettings } from '../lib/queries';
 import { useToast } from '../lib/useToast';
 import { useCollectionPlayback } from '../lib/collectionPlayback';
 import { useInterfaceLayout } from '../lib/interfaceLayout';
 import { EpisodeCast } from '../components/EpisodeCast';
+import { VlcStream } from '../components/VlcStream';
 import { SiteQuantumAudioControl } from '../player/SiteQuantumAudioControl';
 import { QuantumAudioUnavailable } from '../player/QuantumAudioControl';
 import { DownloadMp4Button } from '../components/DownloadMp4Button';
@@ -183,6 +184,8 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   const navKey = siteKey && webContentsId ? `${siteKey}:${webContentsId}:${episode}` : null;
   const [navDone, setNavDone] = useState<string | null>(null);
   const [navReady, setNavReady] = useState<string | null>(null);
+  const [manualSite, setManualSite] = useState<string | null>(null);
+  const [siteFailure, setSiteFailure] = useState<{ key: string; message: string } | null>(null);
   const [siteStatus, setSiteStatus] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [siteOptions, setSiteOptions] = useState<SiteOptions>({ types: [], servers: [] });
@@ -193,6 +196,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   const siteBusy = !!siteKey && attachError !== siteKey && (!navKey || navDone !== navKey);
   // The site's security check needs the user: reveal the page instead of the loader.
   const needsUser = siteBusy && !!siteStatus?.startsWith('Waiting for the site');
+  const siteVisible = needsUser || (navKey !== null && (navReady === navKey || manualSite === navKey));
   const adoptRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -210,6 +214,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
     adoptRef.current = null;
     const retries: number[] = [];
     setNavReady(null);
+    setSiteFailure(null);
     call('site.openEpisode', { webContentsId, sourceId, mediaId: media.id, titles: ref.titles, episode, adopt, focus: settings.player.siteFocus })
       .then((r) => {
         if (cancelled) return;
@@ -220,7 +225,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
           acceptEpisodes(r);
         }
         if (shouldFallback(r)) sourceUnavailable(r.destinationSourceId);
-        else if (!r.ok && r.message) toast.push({ level: 'warn', message: r.message });
+        else if (!r.ok && r.message) setSiteFailure({ key: navKey, message: r.message });
         // Audio and server rows can hydrate independently after episode navigation.
         if (r.ok && (r.options.types.length < 2 || r.options.servers.length === 0)) {
           let found = false;
@@ -243,7 +248,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
           }
         }
       })
-      .catch((err) => !cancelled && toast.push({ level: 'error', message: errorText(err) }))
+      .catch(err => { if (!cancelled) setSiteFailure({ key: navKey, message: errorText(err) }); })
       .finally(() => !cancelled && setNavDone(navKey));
     return () => {
       cancelled = true;
@@ -290,18 +295,12 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
     if (!sourceId || !webContentsId) return;
     await call('site.forget', { sourceId, mediaId: media.id }).catch(() => undefined);
     void qc.invalidateQueries({ queryKey: keys.libraryState(media.id) });
+    fallback.current.reset(fallbackScope);
+    setUnavailable(null);
+    setManualSite(null);
     setNavDone(null);
     setFocused(false);
-    call('site.openEpisode', { webContentsId, sourceId, mediaId: media.id, titles: ref.titles, episode, focus: settings.player.siteFocus })
-      .then((r) => {
-        setFocused(r.focused);
-        setSiteOptions(r.options);
-        acceptEpisodes(r);
-        if (shouldFallback(r)) sourceUnavailable(r.destinationSourceId);
-        else if (!r.ok && r.message) toast.push({ level: 'warn', message: r.message });
-      })
-      .catch((err) => toast.push({ level: 'error', message: errorText(err) }))
-      .finally(() => navKey && setNavDone(navKey));
+    setNavAttempt(attempt => attempt + 1);
   };
 
   /** Switches the site's audio type (SUB/DUB) or server, then re-isolates its player. */
@@ -382,7 +381,8 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   // In site mode, follow episodes the user opens on the site itself (not AniVerse's own navigation).
   const onSiteNavigate = (url: string) => {
     setCurrentUrl(url);
-    if (siteBusy) return;
+    if (isSourceCatalogueUrl(url)) { setNavReady(null); return; }
+    if (siteBusy && manualSite !== navKey) return;
     const n = episodeFromUrl(url);
     if (n && n !== episode && n <= total + 1) {
       adoptRef.current = n;
@@ -443,16 +443,21 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   } else if (mode === 'web') {
     screen = (
       <>
-        <WebSession key={source.partition} source={source} mediaId={media.id} src="about:blank" toolbar={false} suspended={(siteBusy && !needsUser) || !!choosing} onDirectMp4={(url) => setDownload(url ? { scope: downloadScope, url } : null)} onSurfaceError={(error) => setAttachError(error ? siteKey : null)} controls={siteControls} onNavigate={onSiteNavigate} onWebContents={setWebContentsId} />
-        {((siteBusy && !needsUser) || choosing) && (
+        <WebSession key={source.partition} source={source} mediaId={media.id} src="about:blank" toolbar={false} suspended={!siteVisible || !!choosing} onDirectMp4={(url) => setDownload(url ? { scope: downloadScope, url } : null)} onSurfaceError={(error) => setAttachError(error ? siteKey : null)} controls={siteControls} onNavigate={onSiteNavigate} onWebContents={setWebContentsId} />
+        {((siteBusy && !siteVisible) || choosing) && (
           <AnimeLoader label={choosing ?? siteStatus ?? `Loading episode ${episode}…`} hint={slowKey === navKey && !choosing ? `${source.name} is taking a while.` : undefined}>
             {slowKey === navKey && !choosing && (
-              <button className="btn sm" style={{ marginTop: 6 }} onClick={() => navKey && setNavDone(navKey)}>
+              <button className="btn sm" style={{ marginTop: 6 }} onClick={() => setManualSite(navKey)}>
                 Show the site
               </button>
             )}
           </AnimeLoader>
         )}
+        {!siteBusy && !siteVisible && <Empty title="The source player is unavailable">
+          <p>{siteFailure?.key === navKey ? siteFailure?.message : 'This source did not open the episode player.'}</p>
+          <button className="btn sm" onClick={() => void refind()}>Find episode again</button>
+          {navKey && <button className="btn sm" onClick={() => setManualSite(navKey)}>Show the site</button>}
+        </Empty>}
       </>
     );
   } else if (mode === 'episodes' && !adapterEpisode) {
@@ -530,10 +535,14 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
       <div className="watch-heading"><div><span className="eyebrow">NOW WATCHING</span><h1 className="ellipsis">{title}<span>Episode {episode}</span></h1></div>
         <PrivateTitleButton mediaId={media.id}/>
         <EpisodeCast key={media.id + ':' + episode + ':' + (sourceId ?? localId)} native={player} webContentsId={webContentsId} title={`${title} · Episode ${episode}`} />
+        {!isAniVerse2 && !privatePlayback && (local.data?.url.startsWith('media://local/')
+          ? <VlcStream key={local.data.url} source={{ url: local.data.url }} />
+          : isSite && webContentsId && navKey && navReady === navKey && <VlcStream
+            key={`${media.id}:${episode}:${webContentsId}`} source={{ webContentsId }} />)}
       </div>
       <div className={cx('watch', theater && 'theater')}>
         <div className="stage" style={{ minWidth: 0 }}>
-          <div ref={screenHost} className={cx('screen', isSite && !focused && (!siteBusy || needsUser) && !choosing && 'site')}>{screen}</div>
+          <div ref={screenHost} className={cx('screen', isSite && !focused && siteVisible && !choosing && 'site')}>{screen}</div>
 
           {modernWindows && <div className="toolbar watch-media-actions" role="group" aria-label="Playback tools">
             {!nativePlayer && (isSite

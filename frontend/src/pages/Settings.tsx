@@ -21,7 +21,7 @@ import { useToast } from '../lib/useToast';
 
 const SECTIONS = [
   { id: 'general', label: 'Profile & appearance', icon: ContactRound, group: 'Personalize', desc: 'Your profile, accent colour, fonts, density and language.', keys: 'avatar name accent font density language title adult spoiler motion layout' },
-  { id: 'themes', label: 'Interface themes', icon: Palette, group: 'Personalize', desc: 'Pick a premium look and save your own presets.', keys: 'style classic aurora paper midnight preset theme dark light' },
+  { id: 'themes', label: 'Interface themes', icon: Palette, group: 'Personalize', desc: 'Pick a premium look and save your own presets.', keys: 'style classic aurora paper midnight preset theme dark light holiday christmas snow new year' },
   { id: 'player', label: 'Player', icon: Play, group: 'Playback', desc: 'Quality, audio, subtitles, downloads and upscaling.', keys: 'quality autoplay subtitles skip download folder quantum audio' },
   { id: 'graphics', label: 'Graphics & GPU', icon: Cpu, group: 'Playback', desc: 'Hardware acceleration and rendering options.', keys: 'gpu hardware acceleration webgl anime4k upscale' },
   { id: 'sources', label: 'Sources', icon: Globe, group: 'Library & sync', desc: 'Manage the websites AniVerse can open.', keys: 'sites websites search template discover enable' },

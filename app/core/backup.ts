@@ -37,7 +37,8 @@ export class BackupService {
     // Preserve the established v1 portable palette values. The seasonal rollout is device-local.
     const previous=this.store.getKv<{previous:string}>('theme:festival-2026',{previous:'ember'}).previous;
     const portableAccent=['ember','aqua','violet','sakura','crimson'].includes(previous)?previous:'ember';
-    const appearance={...settings.appearance,accent:settings.appearance.accent==='festival'?portableAccent:settings.appearance.accent};
+    const { style, accent, density, fontFamily, reduceMotion, titleLanguage, showAdult, spoilerShield } = settings.appearance;
+    const appearance = { style, accent: accent === 'festival' ? portableAccent : accent, density, fontFamily, reduceMotion, titleLanguage, showAdult, spoilerShield };
     return this.validate({ format: 'aniverse.backup', version: 1, appVersion, createdAt: new Date().toISOString(),
       settings: { appearance, player: settings.player }, media, library, progress, history, favourites, bookmarks, skips, themes,
       plan: this.privatePlan(this.store.getKv('planner:v1', null)) });

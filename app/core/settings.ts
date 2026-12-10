@@ -2,6 +2,7 @@ import type { AccentName, DeepPartial, Settings } from '../shared/types';
 import type { SettingsStore } from './db/contracts';
 import { clamp, deepMerge } from './util';
 import { DEFAULT_UPSCALE, upscaleSchema } from '../shared/upscale';
+import { SEASONAL_MODES } from '../shared/seasonal';
 
 export const DEFAULT_SETTINGS: Settings = {
   profile: { name: 'Viewer', bio: '', avatar: null, banner: null },
@@ -14,6 +15,8 @@ export const DEFAULT_SETTINGS: Settings = {
     titleLanguage: 'english',
     showAdult: false,
     spoilerShield: true,
+    holidayTheme: 'automatic',
+    newYearTheme: 'automatic',
   },
   player: {
     autoplay: true,
@@ -111,6 +114,8 @@ export function sanitize(s: Settings): Settings {
       ...s.appearance,
       style: ['classic', 'aurora', 'paper'].includes(s.appearance.style) ? s.appearance.style : 'classic',
       spoilerShield: s.appearance.spoilerShield !== false,
+      holidayTheme: SEASONAL_MODES.includes(s.appearance.holidayTheme) ? s.appearance.holidayTheme : 'automatic',
+      newYearTheme: SEASONAL_MODES.includes(s.appearance.newYearTheme) ? s.appearance.newYearTheme : 'automatic',
       fontFamily: ['inter', 'system', 'arial', 'serif', 'mono'].includes(s.appearance.fontFamily) ? s.appearance.fontFamily : 'inter',
     },
     profile: {

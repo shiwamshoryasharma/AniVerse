@@ -3,11 +3,16 @@ import { INTERFACE_STYLES } from '../../../app/shared/interface';
 import { useSettings, useUpdateSettings } from '../lib/queries';
 import { useToast } from '../lib/useToast';
 import { setMidnightTheme, useMidnightTheme } from '../lib/desktopTheme';
-import { modernWindows } from '../lib/bridge';
+import { isAniVerse2, modernWindows } from '../lib/bridge';
+import { Select } from './controls';
 import { AniVerse2Palettes } from './AniVerse2Palettes';
 import { ANIVERSE2_LAYOUTS, setAniVerse2Layout, useAniVerse2Layout, type AniVerse2Layout } from '../lib/interfaceLayout';
 const ICONS = { classic: PanelLeft, studio: PanelsTopLeft, cinema: RectangleHorizontal, dock: PanelBottom, atlas: PanelRight };
 const layouts = modernWindows ? [...INTERFACE_STYLES, ...ANIVERSE2_LAYOUTS] : INTERFACE_STYLES;
+const seasonalThemes = [
+  { key: 'holidayTheme', name: 'Holiday theme', dates: 'December 1–26' },
+  { key: 'newYearTheme', name: 'New Year theme', dates: 'January 1–15' },
+] as const;
 export function ThemeStyles() {
   const settings = useSettings(), update = useUpdateSettings(), toast = useToast();
   const midnight = useMidnightTheme();
@@ -26,6 +31,20 @@ export function ThemeStyles() {
   };
   return <section className="settings-group"><h3>Interface layouts</h3>
     <p className="page-sub">Change navigation, page structure and the viewing workspace. Accent and font are separate preferences.</p>
+    {!isAniVerse2 && <div className="card card-pad stack">
+      <h3>Seasonal themes</h3>
+      {seasonalThemes.map(({ key, name, dates }) => <div className="setting" key={key}>
+        <div><strong>{name}</strong><p className="muted">Automatic · {dates}, inclusive.</p></div>
+        <Select ariaLabel={name} value={settings.appearance[key]} disabled={update.isPending}
+          options={[{ value: 'automatic', label: 'Automatic' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
+          onChange={value => {
+            const other = key === 'holidayTheme' ? 'newYearTheme' : 'holidayTheme';
+            update.mutate({ appearance: value === 'on' && settings.appearance[other] === 'on'
+              ? { [key]: value, [other]: 'automatic' }
+              : { [key]: value } }, { onError: error => toast.push({ level: 'error', message: error.message }) });
+          }} />
+      </div>)}
+    </div>}
     {modernWindows && <AniVerse2Palettes />}
     <div className="card midnight-preview">
       <div><h3>Midnight</h3><p>Deep navy surfaces, mint controls and a clearer episode selection.</p></div>

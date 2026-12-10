@@ -40,6 +40,7 @@ import { isPlayerCapturePermission } from './cast/capturePermission';
 import { PlayerCapture } from './playerCapture';
 import { WindowsDisplay } from './cast/windowsDisplay';
 import { WebsiteMirror } from './cast/websiteMirror';
+import { LanStream, vlcAddresses } from './cast/lanStream';
 import { UpdateService } from './updater';
 import { MigrationBridge } from './migrationBridge';
 import { WorkspaceService } from '../app/core/workspace';
@@ -353,6 +354,11 @@ async function bootstrap() {
   let cast!: CastService;
   let mirror: WebsiteMirror | null = null;
   const sender4k = new Sender4K(path.join(mediaResources, 'ffmpeg'), app.isPackaged ? path.join(process.resourcesPath, 'anime4k') : path.join(app.getAppPath(), 'assets/anime4k'), path.join(paths.dataDir, 'cast-4k'), () => { void cast.stop(); emit('app.notice', { level: 'error', message: 'Sender-side 4K encoding stopped. Check GPU support and retry.' }); });
+  const lan = new LanStream(path.join(mediaResources, 'ffmpeg', 'aniverse-media-transfer.exe'));
+  const lanSender = new Sender4K(path.join(mediaResources, 'ffmpeg'), '', path.join(paths.dataDir, 'vlc-stream'), message => {
+    void mirror?.stopVlc();
+    emit('app.notice', { level: 'error', message });
+  });
   cast = new CastService(
     (s) => { emit('cast.status', s); mirror?.onCastState(s); },
     (u) => protocols.localPath(u),
@@ -390,7 +396,7 @@ async function bootstrap() {
   const captures = new PlayerCapture(() => mainWindow, (id) => guestFor(id), (event) => emit('player.captureEnded', event));
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => captures.handle(request, callback));
   const windowsDisplay = new WindowsDisplay(process.platform, (uri) => shell.openExternal(uri, { activate: true }));
-  mirror = new WebsiteMirror(cast, sender4k, captures, (id) => guestFor(id), (message) => emit('app.notice', { level: 'error', message }));
+  mirror = new WebsiteMirror(cast, sender4k, captures, guestFor, message => emit('app.notice', { level: 'error', message }), { server: lan, sender: lanSender });
   hardenDefaultSession((wc) => captures.canCapture(wc));
 
   const handlers: Handlers = {
@@ -594,6 +600,31 @@ async function bootstrap() {
     },
 
     'player.openFile': () => protocols.pick(mainWindow),
+    'vlc.adapters': vlcAddresses,
+    'vlc.openFile': ({ url, address }) => {
+      if (store.isIncognito()) throw new AppError('unauthorised', 'VLC sharing is disabled in Incognito.');
+      const file = protocols.localPath(url);
+      if (!file) throw new AppError('not-found', 'Open a local video before sharing it.');
+      return lan.start(address, { file });
+    },
+    'vlc.prepare': async ({ webContentsId, address }) => {
+      const guest = guestFor(webContentsId);
+      if (store.isIncognito() || !sessions.sourceForSession(guest.session)?.partition.startsWith('persist:')) {
+        throw new AppError('unauthorised', 'VLC sharing is disabled during private playback.');
+      }
+      if (!navigator.episodeOf(guest)) throw new AppError('not-found', 'Open the episode before sharing it.');
+      const result = await mirror!.prepareVlc(webContentsId, address, settings.get().player.upscale);
+      if (!await probe.control(webContentsId, 'rewind')) {
+        await mirror!.stop(result.ticket);
+        throw new AppError('invalid-input', 'The source player cannot restart this episode. Load the video first and try again.');
+      }
+      return result;
+    },
+    'vlc.play': async ({ ticket }) => {
+      if (!await probe.control(mirror!.vlcGuest(ticket), 'play')) throw new AppError('invalid-input', 'The source player could not resume playback.');
+    },
+    'vlc.ready': ({ ticket }) => mirror!.waitForVlc(ticket),
+    'vlc.stop': async ({ id }) => { lan.stop(id); await mirror!.stop(id); },
     'player.mp4Folder': async ({ action }) => {
       if (action === 'reset') store.setKv(mp4DownloadKey, null);
       if (action === 'choose' && mainWindow) {
@@ -717,6 +748,7 @@ async function bootstrap() {
     'privacy.state': () => store.privacyState(),
     'privacy.incognito': async ({on}) => {
       if(on)store.setIncognito(true);
+      if (on) { lan.stop(); await mirror?.stopVlc(); }
       catalogue.close();sessions.closeGuests();await sessions.clearPrivate();workspace.resetObservation();
       if(!on)store.setIncognito(false);
       const state=store.privacyState();emit('privacy.changed',state);emit('sources.changed',sessions.sourceList());return state;
@@ -769,11 +801,12 @@ async function bootstrap() {
 
   const onGuest = (guest: WebContents) => navigator.attach(guest);
   mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));
-  mainWindow.once('closed',()=>catalogue.close());
+  const releaseWindowResources = () => { catalogue.close(); lan.stop(); void mirror?.stopVlc(); };
+  mainWindow.once('closed', releaseWindowResources);
   if (isDev && process.env.ANIVERSE_TEST_DRIVER) runTestDriver(process.env.ANIVERSE_TEST_DRIVER, mainWindow);
   updates.start();
   app.on('activate', () => {
-    if (!mainWindow||mainWindow.isDestroyed()){mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));mainWindow.once('closed',()=>catalogue.close());}
+    if (!mainWindow||mainWindow.isDestroyed()){mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));mainWindow.once('closed', releaseWindowResources);}
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -781,6 +814,7 @@ async function bootstrap() {
   app.on('before-quit', () => {
     captures.stopAll();
     void mirror?.stop();
+    lan.stop();
     drive.cancel();
     config.stop();
     updates.stop();

@@ -151,6 +151,12 @@ export interface RpcContract {
   'settings.set': [DeepPartial<Settings>, Settings];
 
   'player.openFile': [void, { url: string; name: string } | null];
+  'vlc.adapters': [void, { name: string; address: string }[]];
+  'vlc.openFile': [{ url: string; address: string }, { id: string; url: string }];
+  'vlc.prepare': [{ webContentsId: number; address: string }, { ticket: string }];
+  'vlc.play': [{ ticket: string }, void];
+  'vlc.ready': [{ ticket: string }, { id: string; url: string }];
+  'vlc.stop': [{ id: string }, void];
   'player.mp4Folder': [{ action: 'get' | 'choose' | 'reset' }, string | null];
 
   'player.saveMp4': [{ url: string; sourceId?: string; filenameContext?: EpisodeDownloadContext }, boolean];

@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 import type { ProbeResult } from '../app/shared/types';
 
-export type MediaAction = 'probe' | 'play' | 'pause' | 'seek' | 'resync';
+export type MediaAction = 'probe' | 'play' | 'pause' | 'seek' | 'resync' | 'rewind';
 
 /** Reads/controls the existing player; never reads or replaces its media URL. */
 export function mediaPageScript(action: MediaAction = 'probe', value?: number): string {
@@ -28,7 +28,8 @@ function MEDIA_PAGE(action: MediaAction, value: number | null): Omit<ProbeResult
     else if (action === 'play') return video.play().then(() => true, () => false);
     else {
       const wasPaused = video.paused;
-      const position = action === 'seek' ? value ?? 0 : video.currentTime;
+      if (action === 'rewind') video.pause();
+      const position = action === 'rewind' ? 0 : action === 'seek' ? value ?? 0 : video.currentTime;
       // Seeking the same element lets its own decoder/audio/subtitle clock resynchronize.
       video.currentTime = Math.max(0, Math.min(video.duration, position));
       if (action === 'resync' && !wasPaused) return video.play().then(() => true, () => false);

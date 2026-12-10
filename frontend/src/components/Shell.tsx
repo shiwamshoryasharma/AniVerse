@@ -33,9 +33,9 @@ import { useToast } from '../lib/useToast';
 import { Logo, Spinner } from './common';
 import { ContextMenuProvider } from './ContextMenu';
 import { useInterfaceLayout } from '../lib/interfaceLayout';
-import { seasonalVisuals } from '../../../app/shared/seasonal';
+import { activeSeasonalTheme, seasonalVisuals } from '../../../app/shared/seasonal';
 import { useMidnightTheme } from '../lib/desktopTheme';
-import { DesktopSeasonalVisuals } from '../lib/seasonal';
+import { DesktopSeasonalVisuals, useSeasonalDate } from '../lib/seasonal';
 import { IncognitoButton } from './Privacy';
 import { ReleaseAnnouncements } from './Changelog';
 import { UpdateBadge } from './Updates';
@@ -66,6 +66,10 @@ export function Shell() {
   const settings = useSettings();
   const [open, setOpen] = useState(() => !modernWindows && readRailPref());
   const midnight = useMidnightTheme();
+  const today = useSeasonalDate();
+  const { accent, holidayTheme, newYearTheme } = settings.appearance;
+  const season = isAniVerse2 ? null : activeSeasonalTheme(today, holidayTheme, newYearTheme);
+  const festival = !season && !midnight && seasonalVisuals(today, accent);
   const layout = useInterfaceLayout(settings.appearance.style);
   const canToggleRail = layout === 'classic' || (modernWindows && (layout === 'studio' || layout === 'atlas'));
   const RailToggleIcon = layout === 'atlas'
@@ -87,20 +91,14 @@ export function Shell() {
     root.dataset.motion = settings.appearance.reduceMotion ? 'reduce' : 'full';
   }, [settings.appearance, layout, midnight]);
 
-  useEffect(()=>{
+  useEffect(() => {
     const icon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    const refresh = () => {
-      const on = !midnight && seasonalVisuals(new Date(), settings.appearance.accent);
-      const root = document.documentElement;
-      if (root.dataset.seasonal === String(on)) return;
-      root.dataset.seasonal = String(on);
-      if (icon) icon.href = isAniVerse2 ? './aniverse2-mark.png' : on ? './festival-icon.svg' : './aniverse-mark.png';
-    };
-    refresh();
-    if (midnight || settings.appearance.accent !== 'festival') return;
-    const timer = window.setInterval(refresh, 1000);
-    return () => window.clearInterval(timer);
-  }, [settings.appearance.accent, midnight]);
+    const root = document.documentElement;
+    root.dataset.seasonal = String(festival);
+    if (season) root.dataset.seasonalTheme = season;
+    else delete root.dataset.seasonalTheme;
+    if (icon) icon.href = isAniVerse2 ? './aniverse2-mark.png' : festival ? './festival-icon.svg' : './aniverse-mark.png';
+  }, [festival, season]);
 
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
@@ -130,7 +128,7 @@ export function Shell() {
   };
 
   return (
-    <DesktopSeasonalVisuals.Provider value={!midnight}>
+    <DesktopSeasonalVisuals.Provider value={!midnight && !season}>
     <div className={cx('app', canToggleRail && open && 'rail-open', 'layout-' + layout)}>
       <header className={cx('topbar', platform === 'win32' && !isAniVerse2 && 'win', isAniVerse2 && 'tauri-topbar')}>
         <div className="brand">

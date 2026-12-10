@@ -2,6 +2,15 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.6.0 Windows · 2026-12-10
+
+- Stream selected website playback and local video files to VLC on the same private IPv4 network.
+- Add Holiday and New Year themes with automatic dates and manual controls in Settings.
+- Improve responsive alignment across the desktop layouts and reduce the memory used by interaction effects.
+- Improve For You recommendations using recent viewing, related titles and genre affinity.
+
+[Windows release notes](docs/releases/2.6.0.md)
+
 ## 2.5.1 Windows · 2026-11-29
 
 - Fix: the window content could shift up (top bar cut off, window buttons over the page) because the animated background let the window scroll. The shell is now clipped and a regression test guards it.

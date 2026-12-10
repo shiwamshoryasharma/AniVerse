@@ -12,11 +12,18 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const cache=path.join(root,'test/cache/website-mirror');mkdirSync(cache,{recursive:true});
 const run=mkdtempSync(path.join(cache,'run-'));mkdirSync(path.join(run,'temp'));
 const require=createRequire(import.meta.url);
+const vlcDir = process.env.E2E_VLC_DIR;
+const runFile = promisify(execFile);
+const video = path.join(run, 'fixture.mp4');
+const ffmpeg = path.join(root, 'build/vendor/ffmpeg/ffmpeg.exe');
+await runFile(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24',
+  '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', vlcDir ? '72' : '30',
+  '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-movflags', '+faststart', video], { windowsHide: true });
 await build({entryPoints:[path.join(root,'test/e2e/fixtures/mirror-main.ts')],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:path.join(run,'main.cjs'),logLevel:'warning'});
 await build({entryPoints:[path.join(root,'frontend/src/lib/websiteMirror.ts')],bundle:true,platform:'browser',format:'iife',globalName:'Mirror',outfile:path.join(run,'renderer.js'),logLevel:'warning'});
 writeFileSync(path.join(run,'preload.cjs'),"const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('aniverse',{on:(name,listener)=>{const handler=(_,event,payload)=>{if(event===name)listener(payload)};ipcRenderer.on('aniverse:event',handler);return()=>ipcRenderer.removeListener('aniverse:event',handler)},invoke:async(m,i)=>{if(m.startsWith('fixture.'))return ipcRenderer.invoke('fixture',m,i);const r=await ipcRenderer.invoke('aniverse:rpc',m,i);if(!r.ok)throw new Error(r.error.message);return r.data;}});");
 writeFileSync(path.join(run,'host.html'),'<!doctype html><html><body><button id="start">Cast fixture</button><webview partition="persist:src-mirror-fixture" src="https://mirror-fixture.test/player" style="width:960px;height:540px" webpreferences="backgroundThrottling=no"></webview><script src="./renderer.js"></script><script>window.fixtureErrors=[];document.querySelector("webview").addEventListener("dom-ready",()=>window.guestId=document.querySelector("webview").getWebContentsId());document.querySelector("#start").onclick=async()=>{try{const {ticket}=await window.aniverse.invoke("cast.mirrorPrepare",{webContentsId:window.guestId,deviceId:"fixture",title:"Website fixture",upscale:!!window.upscale});window.stopMirror=await Mirror.startWebsiteMirror(ticket,true,e=>fixtureErrors.push(e));}catch(e){fixtureErrors.push(String(e))}};</script></body></html>');
-const app=await _electron.launch({executablePath:require('electron'),args:[path.join(run,'main.cjs'),...(process.env.E2E_STABLE_UI==='1'?['--disable-gpu-compositing']:[])],cwd:root,env:{...process.env,MIRROR_RUN:run,MIRROR_ROOT:root,TEMP:path.join(run,'temp'),TMP:path.join(run,'temp')},timeout:60000});
+const app=await _electron.launch({executablePath:require('electron'),args:[path.join(run,'main.cjs'),...(process.env.E2E_STABLE_UI==='1'?['--disable-gpu-compositing']:[])],cwd:root,env:{...process.env,MIRROR_RUN:run,MIRROR_ROOT:root,MIRROR_TEST_VIDEO:video,TEMP:path.join(run,'temp'),TMP:path.join(run,'temp')},timeout:60000});
 app.process().stdout.on('data',c=>process.stdout.write(c));app.process().stderr.on('data',c=>process.stderr.write(c));
 const reports=[];
 async function until(fn){const deadline=Date.now()+60000;while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,200));}throw new Error('Mirror state timed out');}
@@ -30,6 +37,51 @@ try{
  reports.push({name:'Unowned view rejected by main process',passed:true});
  const guest=await app.evaluate(({webContents})=>webContents.getAllWebContents().find(w=>w.getType()==='webview').id);
  await app.evaluate(async({webContents},id)=>{await webContents.fromId(id).executeJavaScript("document.querySelector('video').play()",true);},guest);
+ if (vlcDir) {
+   const adapters = await page.evaluate(() => window.aniverse.invoke('vlc.adapters'));
+   const address = adapters.find(adapter => /wi-fi|ethernet/i.test(adapter.name))?.address ?? adapters[0]?.address;
+   assert.ok(address, 'A private LAN adapter is required to test VLC');
+   await app.evaluate(async ({ webContents }, id) => {
+     await webContents.fromId(id).executeJavaScript("document.querySelector('video').currentTime = 18", true);
+   }, guest);
+   await page.evaluate(adapter => {
+     document.querySelector('#start').onclick = async () => {
+       try {
+         const { ticket } = await window.aniverse.invoke('vlc.prepare', { webContentsId: window.guestId, address: adapter });
+         window.stopMirror = await Mirror.startWebsiteMirror(ticket, true, error => fixtureErrors.push(error), true);
+         await window.aniverse.invoke('vlc.play', { ticket });
+         window.vlc = await window.aniverse.invoke('vlc.ready', { ticket });
+       } catch (error) { fixtureErrors.push(String(error)); }
+     };
+   }, address);
+   await page.click('#start');
+   await until(() => page.evaluate(() => {
+     if (fixtureErrors.length) throw new Error(fixtureErrors[0]);
+     return !!window.vlc;
+   }));
+   const stream = await page.evaluate(() => window.vlc);
+   const position = () => app.evaluate(({ webContents }, id) => webContents.fromId(id).executeJavaScript("document.querySelector('video').currentTime"), guest);
+   assert.ok(await position() < 10, 'The source rewound from the initial 18-second position');
+   const initialBytes = async () => {
+     const response = await fetch(stream.url, { signal: AbortSignal.timeout(6000) });
+     assert.match(response.headers.get('content-type') ?? '', /^video\/mp2t/);
+     const reader = response.body.getReader();
+     const first = await reader.read();
+     await reader.cancel();
+     return Buffer.from(first.value.buffer, first.value.byteOffset, 188 * 3);
+   };
+   const first = await initialBytes();
+   await until(async () => await position() >= 16);
+   assert.deepEqual(await initialBytes(), first, 'Late receivers get the same start of the episode');
+   const unknown = new URL('unknown.mp4', stream.url);
+   assert.equal((await fetch(unknown)).status, 404);
+   const { stdout } = await runFile('python', [path.join(root, 'test/e2e/fixtures/vlc-decode.py'), vlcDir, stream.url, '30'],
+     { windowsHide: true, timeout: 55000 });
+   reports.push({ name: 'Installed VLC decodes 30 seconds from the beginning after joining late', passed: true, ...JSON.parse(stdout) });
+   await app.evaluate(async ({ webContents }, id) => webContents.fromId(id).loadURL('https://mirror-fixture.test/next'), guest);
+   await until(async () => !(await fetch(stream.url).then(response => response.ok, () => false)));
+   reports.push({ name: 'Source navigation revokes VLC stream', passed: true });
+ } else {
  for(const upscale of [false,true]){
   await page.evaluate(v=>window.upscale=v,upscale);
   await page.click('#start');
@@ -76,10 +128,11 @@ try{
  await app.evaluate(async({webContents},id)=>webContents.fromId(id).loadURL('https://mirror-fixture.test/next'),guest);
  await until(()=>page.evaluate(async()=>{const s=await window.aniverse.invoke('fixture.state');return s.state.status==='idle'&&!s.folder;}));
  reports.push({name:'Source navigation stops capture and encoder',passed:true});
+ }
  console.log(JSON.stringify(reports,null,2));
 }catch(error){
  console.error(await (await app.firstWindow()).evaluate(async()=>({state:await window.aniverse.invoke('fixture.state'),errors:window.fixtureErrors})));
  throw error;
 }finally{
- await app.close();writeFileSync(path.join(root,'test/artifacts/release-'+JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).version+'-mirror.json'),JSON.stringify({reports,stableUI:process.env.E2E_STABLE_UI==='1',physicalTVTested:false},null,2)+'\n');
+ await app.close();writeFileSync(path.join(root,'test/artifacts/release-'+JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).version+(vlcDir?'-vlc':'-mirror')+'.json'),JSON.stringify({reports,stableUI:process.env.E2E_STABLE_UI==='1',physicalReceiverTested:false},null,2)+'\n');
 }

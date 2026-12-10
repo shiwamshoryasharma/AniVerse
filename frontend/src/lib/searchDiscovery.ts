@@ -9,29 +9,38 @@ export function searchCatalogue(home: HomeData | undefined) {
 export function rankSuggestions(
   catalogue: MediaCard[],
   seeds: (MediaCard | undefined)[],
-  related: MediaCard[],
+  related: ReadonlyArray<ReadonlyArray<MediaCard>>,
   excluded: ReadonlySet<number>,
   showAdult: boolean,
 ) {
-  const genres = new Map<string, number>();
+  const genres = new Map<string, number>(), recommendations = new Map<number, number>();
   for (const [index, seed] of seeds.entries()) {
-    for (const genre of seed?.genres ?? []) genres.set(genre, (genres.get(genre) ?? 0) + seeds.length - index);
+    if (!seed || (!showAdult && seed.isAdult)) continue;
+    const weight = 1 / (1 + index * 0.45);
+    for (const genre of new Set(seed.genres)) genres.set(genre, (genres.get(genre) ?? 0) + weight);
+    related[index]?.slice(0, 8).forEach(({ id }, position) => {
+      recommendations.set(id, (recommendations.get(id) ?? 0) + 2 * weight / (1 + position * 0.25));
+    });
   }
-  const relatedIds = new Set(related.map(({ id }) => id));
   const distinct = new Map<number, MediaCard>();
-  for (const media of [...catalogue, ...related]) {
-    if (!excluded.has(media.id) && !distinct.has(media.id) && (showAdult || !media.isAdult)) distinct.set(media.id, media);
+  const add = (media: MediaCard) => {
+    if (!excluded.has(media.id) && !distinct.has(media.id) && (showAdult || !media.isAdult) &&
+      media.status !== 'NOT_YET_RELEASED' && media.status !== 'CANCELLED') distinct.set(media.id, media);
+  };
+  catalogue.forEach(add);
+  for (const [index, titles] of related.entries()) {
+    if (seeds[index] && (showAdult || !seeds[index]?.isAdult)) titles.slice(0, 8).forEach(add);
   }
   const ranking = [...distinct.values()].map((media, index) => ({
     media,
     index,
-    taste: (media.genres ?? []).reduce((score, genre) => score + (genres.get(genre) ?? 0), relatedIds.has(media.id) ? 4 : 0),
+    taste: (recommendations.get(media.id) ?? 0) +
+      media.genres.reduce((score, genre) => score + (genres.get(genre) ?? 0), 0) / Math.sqrt(Math.max(1, media.genres.length)),
   }));
-  ranking.sort((a, b) => b.taste - a.taste || a.index - b.index);
-  const matching = ranking.filter(({ taste }) => taste > 0);
+  ranking.sort((a, b) => b.taste - a.taste || (a.taste ? (b.media.score ?? 0) - (a.media.score ?? 0) : 0) || a.index - b.index);
   return {
-    personalized: matching.length > 0,
-    items: (matching.length ? matching : ranking).slice(0, 6).map(({ media }) => media),
+    personalized: (ranking[0]?.taste ?? 0) > 0,
+    items: ranking.slice(0, 6).map(({ media }) => media),
   };
 }
 

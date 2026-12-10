@@ -5,6 +5,14 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.6.0',date:'2026-12-10',title:'VLC streaming, seasonal themes and better recommendations',
+   summary:'Share a video with VLC on your network, choose a seasonal theme and get more relevant search suggestions.',
+   items:[
+    {kind:'added',icon:'cast',title:'Stream to VLC',description:'Share a local video or the selected source player. Open the network address in VLC on another device connected to the same private IPv4 network.',action:{label:'Open Player',path:'/player'}},
+    {kind:'added',icon:'sparkles',title:'Holiday and New Year themes',description:'The Holiday theme runs December 1–26. The New Year theme runs January 1–15. Set either theme to Automatic, On or Off.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'improved',icon:'layout',title:'Better alignment and lighter effects',description:'Headings and controls wrap within their sections. New slash effects use the existing interaction canvas, which has a fixed pixel budget and releases when idle.'},
+    {kind:'improved',icon:'sparkles',title:'More relevant For You suggestions',description:'Recommendations combine recent viewing, related titles and genre matches while excluding watched and private titles.'},
+   ]},
   {version:'2.5.1',date:'2026-11-29',title:'Window fix, lighter on memory, smarter downloads',
    summary:'Fixes the shifted window, trims memory use and makes Download switch to another source when one cannot be saved.',
    items:[

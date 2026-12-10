@@ -11,7 +11,7 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),ca
 mkdirSync(cache,{recursive:true});mkdirSync(artifacts,{recursive:true});
 const run=mkdtempSync(path.join(cache,'run-')),profile=path.join(run,'profile'),config=path.join(run,'config'),temp=path.join(run,'temp');
 for(const folder of [profile,config,temp])mkdirSync(folder,{recursive:true});
-const clipPath=path.join(root,'test/cache/release-1.5.2-ui/sintel-trailer.mp4'),clip=readFileSync(clipPath).toString('base64'),images=[];
+const clipPath=process.env.E2E_CLIP ?? path.join(root,'test/cache/release-1.5.2-ui/sintel-trailer.mp4'),clip=readFileSync(clipPath).toString('base64'),images=[];
 for(let i=1;i<=3;i++){const file=path.join(run,'episode-'+i+'.jpg');execFileSync(path.join(root,'build/vendor/ffmpeg/ffmpeg.exe'),['-hide_banner','-loglevel','error','-ss',String(i*6),'-i',clipPath,'-frames:v','1','-vf','scale=320:-2','-y',file],{windowsHide:true});images.push(readFileSync(file).toString('base64'));}
 writeFileSync(path.join(config,'streaming-sites.txt'),'https://series-one.test\n');writeFileSync(path.join(config,'filters.txt'),'! neutral fixture\n');
 await build({stdin:{contents:"export {Store} from './app/core/db/store';export {AniListClient} from './app/core/metadata/anilist';",resolveDir:root},outfile:path.join(run,'seed.cjs'),bundle:true,platform:'node',format:'cjs',external:['node:sqlite'],logLevel:'warning'});
@@ -35,6 +35,7 @@ try{
    if(url.hostname==='media-fixture.test')return new Response(Buffer.from(input.clip,'base64'),{headers:{'Content-Type':'video/mp4'}});
    if(url.hostname==='image-fixture.test'){if(url.pathname.includes('missing'))return new Response(null,{status:404});globalThis.imageRequests.push({partition:ses.getStoragePath(),url:url.pathname});return new Response(Buffer.from(input.images[Number(url.pathname.match(/\d+/)?.[0]??1)-1],'base64'),{headers:{'Content-Type':'image/jpeg'}});}
    globalThis.seriesPaths.push(url.pathname);
+   if (globalThis.redirectEpisode && url.pathname === '/watch/skybound-river/2') return Response.redirect('https://series-one.test/search', 302);
    const catalog=()=>{
     const row=(id,title,sub,dub)=>'<a data-anilist-id="'+id+'" data-sub-count="'+sub+'" data-dub-count="'+dub+'" data-total-count="12" href="/anime/'+(id===7?'skybound-river':'sub-only')+'"><img src="https://image-fixture.test/frame-1.jpg"><h3>'+title+'</h3></a>';
     const mixed=row(7,'Skybound Chronicle: River Arc',12,11),only=row(8,'Sub Only Series',6,0);
@@ -89,6 +90,10 @@ try{
  check('Unknown search URLs use the public website search form and preserve explicit zero DUB');
 
  await go('#/watch/7/1?source=series-one-test');
+ const suspended = page.locator('.websession-suspended webview');
+ await suspended.waitFor({ state: 'attached' });
+ assert.equal(await suspended.isVisible(), false);
+ check('The provider catalogue is hidden while the requested player is opening');
  await page.waitForFunction(()=>document.querySelectorAll('.ep-thumb img').length===3&&Array.from(document.querySelectorAll('.ep-thumb img')).every(img=>img.complete&&img.naturalWidth>0),{},{timeout:60000});
  const paths=await app.evaluate(()=>globalThis.seriesPaths);assert.ok(paths.includes('/anime/skybound-river'));assert.ok(!paths.includes('/anime/skybound-parent'));
  check('Full search → correct named arc → requested episode works beside the original series',paths.filter(p=>p.startsWith('/anime')));
@@ -102,12 +107,20 @@ try{
  await audio.getByRole('button',{name:'ALL',exact:true}).click();assert.equal(await page.locator('.ep-row').count(),3);check('Episode ALL/DUB/SUB filters use per-episode badges');
  const id=await page.locator('webview').evaluate(view=>view.getWebContentsId());await rpc('player.control',{webContentsId:id,action:'play'});const before=await rpc('player.probe',{webContentsId:id});await page.waitForTimeout(1200);const after=await rpc('player.probe',{webContentsId:id});assert.ok(after.currentTime>before.currentTime+.3);
  check('Original source video continues decoding with thumbnail fetches and filters active');
+ await app.evaluate(() => { globalThis.redirectEpisode = true; });
+ await go('#/watch/7/2?source=series-one-test');
+ await page.getByRole('heading', { name: 'No enabled source could open this episode' }).waitFor({ timeout: 30000 });
+ assert.equal(await page.locator('webview').count(), 0);
+ check('An episode redirected to the provider catalogue shows source recovery instead of the website');
+ await app.evaluate(() => { globalThis.redirectEpisode = false; });
+ await go('#/watch/7/1?source=series-one-test');
+ await page.waitForFunction(() => document.querySelector('.screen .websession:not(.websession-suspended) webview'));
  await rpc('settings.set',{appearance:{spoilerShield:true}});await page.reload();await page.waitForSelector('.ep-row');
  await page.waitForFunction(()=>document.querySelectorAll('.ep-thumb img').length===1&&document.querySelectorAll('.ep-thumb img')[0].complete);
  assert.equal(await page.locator('.ep-row').filter({hasText:'Episode 2'}).locator('img').count(),0);
  check('Cached navigation refreshes late-rendered episode cards while Spoiler Shield hides future artwork');
  await go('#/');const latest=page.getByRole('group',{name:'Latest episode audio availability'});await latest.waitFor();await page.waitForFunction(()=>document.querySelectorAll('.mcard').length>=2);
- await latest.getByRole('button',{name:'DUB',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.source-catalogue')&&document.querySelectorAll('.mcard').length===1&&document.querySelector('.mcard').textContent.includes('Skybound'));
+ await latest.getByRole('button',{name:'DUB',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.source-catalogue .mcard').length===1&&document.querySelector('.source-catalogue .mcard').textContent.includes('Skybound'));
  await page.screenshot({path:path.join(artifacts,'series-home-audio-filter.png')});check('Home DUB reads live source series availability');
  await page.setViewportSize({width:1180,height:900});await page.waitForTimeout(150);
  assert.ok(await latest.evaluate(group=>{const r=group.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;}));check('Home audio controls remain visible at a narrower window width');

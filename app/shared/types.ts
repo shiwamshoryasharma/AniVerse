@@ -388,6 +388,8 @@ export interface Settings {
     titleLanguage: 'english' | 'romaji' | 'native';
     showAdult: boolean;
     spoilerShield: boolean;
+    holidayTheme: import('./seasonal').SeasonalMode;
+    newYearTheme: import('./seasonal').SeasonalMode;
   };
   player: {
     autoplay: boolean;

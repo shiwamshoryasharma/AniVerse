@@ -303,49 +303,64 @@ function PAGE_FN(A: PageOp, markers:typeof seriesMarkers): unknown {
     return out;
   }
 
-  const titleScore = (t: unknown, titles: string[], season: number) => {
-    const identity=markers(String(t||''));
-    const n = norm(identity.title);
-    if (!n || n.length > 300) return 0;
-    const part=Math.max(1,...titles.map(title=>markers(title).part??1));
-    if(identity.season!==null&&identity.season!==season)return 0;
-    if(identity.part!==null&&identity.part!==part)return 0;
-    let best = 0;
-    for (const title of titles) {
-      const alias=markers(title);
-      // A named arc can omit its season, but a numbered alias alone must not
-      // authorize the unqualified parent or a different part of that series.
-      if(identity.season===null&&season>1&&alias.season!==null)continue;
-      if(identity.part===null&&part>1&&alias.part!==null)continue;
-      if(alias.season!==null&&alias.season!==season)continue;
-      if(alias.part!==null&&alias.part!==part)continue;
-      const nt = norm(alias.title);
-      if (!nt) continue;
-      if (n === nt) return 1.1;
-      if (nt.length >= 4 && (' ' + n + ' ').includes(' ' + nt + ' ')) best = Math.max(best, 1 - Math.min(0.3, (n.length - nt.length) / (n.length * 3)));
-      else best = Math.max(best, dice(identity.title, alias.title));
-    }
-    return best;
-  };
-
-  if (A.op === 'titleCheck') {
-    // Does the page we landed on look like the requested title (and season)?
-    const heads = [document.querySelector('h1'), document.querySelector('h2')].map(text).filter(Boolean);
-    const named = [...document.querySelectorAll('h1, h2, h3')].map(text).find((t) => t && t.length <= 160 && !SECTION.test(t));
-    const og = document.querySelector('meta[property="og:title"]')?.getAttribute('content');
-    const texts = [...heads, named, og, document.title.split(/[|–—-]\s/)[0]].filter(Boolean);
-    let s = 0;
-    for (const t of texts) s = Math.max(s, titleScore(t, A.titles, A.season || 1));
-    return { score: s, checked: texts.length };
-  }
-
-  if (A.op === 'findTitle') {
+  if (A.op === 'titleCheck' || A.op === 'findTitle') {
     const season = A.season || 1;
-    const score = (t: unknown) => titleScore(t, A.titles, season);
+    const aliases = A.titles.map(title => markers(title));
+    const part = aliases.find(alias => alias.part !== null)?.part ?? 1;
+    const known = new Set(aliases.map(alias => norm(alias.title)));
+    const marked = new Set(aliases.filter(alias => alias.season !== null).map(alias => norm(alias.title)));
+    const identityOf = (value: unknown) => {
+      const identity = markers(String(value ?? ''));
+      // A bare trailing number is a season only beside a known, explicitly numbered title.
+      const suffix = identity.season === null && norm(identity.title).match(/^(.+?) ([1-9]\d?)$/);
+      return suffix && known.has(suffix[1]) ? { ...identity, title: suffix[1], season: Number(suffix[2]) } : identity;
+    };
+    const conflicts = (identity: ReturnType<typeof identityOf>) =>
+      (identity.season !== null && identity.season !== season) || (identity.part !== null && identity.part !== part);
+    const titleScore = (value: unknown) => {
+      const identity = identityOf(value);
+      const name = norm(identity.title);
+      if (!name || name.length > 300 || conflicts(identity)) return 0;
+      const unknownSeason = identity.season === null && season > 1;
+      const unknownPart = identity.part === null && part > 1;
+      if (unknownSeason && marked.has(name)) return 0;
+      let best = 0;
+      for (const alias of aliases) {
+        if (conflicts(alias) || (unknownSeason && alias.season !== null) || (unknownPart && alias.part !== null)) continue;
+        const other = norm(alias.title);
+        if (!other) continue;
+        if (name === other) return 1.1;
+        if (unknownSeason || unknownPart) continue;
+        if (other.length >= 4 && (' ' + name + ' ').includes(' ' + other + ' ')) {
+          best = Math.max(best, 1 - Math.min(0.3, (name.length - other.length) / (name.length * 3)));
+        } else best = Math.max(best, dice(identity.title, alias.title));
+      }
+      return best;
+    };
+    const slugTitle = (path: string) => {
+      const segment = path.split('/').filter(value => value && !/^(?:(?:episode|ep)[-_]?)?\d+$/i.test(value)).at(-1);
+      try { return segment ? decodeURIComponent(segment).replace(/[-_]+/g, ' ') : ''; } catch { return ''; }
+    };
+
+    if (A.op === 'titleCheck') {
+      const main = text(document.querySelector('h1'));
+      const named = [...document.querySelectorAll('h1, h2, h3')].map(text).find(value => value && value.length <= 160 && !SECTION.test(value));
+      const og = document.querySelector('meta[property="og:title"]')?.getAttribute('content');
+      const slug = slugTitle(location.pathname);
+      const texts = [main, named, og, document.title.split(/[|–—-]\s/)[0]].filter(Boolean);
+      const conflict = [main, og, slug].some(value => conflicts(identityOf(value)));
+      const slugIdentity = identityOf(slug);
+      const score = conflict ? 0 : Math.max(0, ...texts.map(titleScore), slugIdentity.season !== null ? titleScore(slug) : 0);
+      return { score, checked: texts.length, conflict };
+    }
+
     const found = new Map<string, { s: number; el: Element; href: string | null }>();
     const consider = (el: Element, u: URL | null, texts: unknown[]) => {
-      let s = 0;
-      for (const t of texts) if (t) s = Math.max(s, score(t));
+      const slug = u ? slugTitle(u.pathname) : '';
+      const slugIdentity = identityOf(slug);
+      if (conflicts(slugIdentity)) return;
+      let s = slugIdentity.season !== null ? titleScore(slug) : 0;
+      for (const t of texts) if (t) s = Math.max(s, titleScore(t));
       if (s < 0.72) return;
       if (u && /\/(watch|anime|series|title|info|details?|show|tv|movie|a|v)\//i.test(u.pathname)) s += 0.03;
       if (vis(el)) s += 0.01;
@@ -363,6 +378,7 @@ function PAGE_FN(A: PageOp, markers:typeof seriesMarkers): unknown {
       // Android quick-search options often put title and metadata in adjacent opaque spans.
       const leaves = A.platform === 'android' && (a.getAttribute('role') === 'option' || a.closest('[role="listbox"]'))
         ? [...a.querySelectorAll('span')].filter(el => el.childElementCount === 0 && text(el).length <= 160).slice(0, 12).map(text) : [];
+      if ([text(heading), a.getAttribute('title'), ds.title].some(value => conflicts(identityOf(value)))) return;
       consider(a, u, [img?.getAttribute('alt'), a.getAttribute('title'), a.getAttribute('aria-label'), ds.en, ds.jp, ds.title, text(heading), text(a).length < 160 ? text(a) : null, ...leaves]);
     });
     if (!A.selector) {
@@ -370,7 +386,9 @@ function PAGE_FN(A: PageOp, markers:typeof seriesMarkers): unknown {
       document.querySelectorAll('[role="option"], [data-href], li[data-id]').forEach((el) => {
         if (el.closest('a[href]') || !vis(el)) return;
         const dh = el.getAttribute('data-href');
-        consider(el, dh ? abs(dh) : null, [el.querySelector('img')?.getAttribute('alt'), el.getAttribute('aria-label'), text(el.querySelector('[class*="title" i],[class*="name" i]')), text(el).length < 160 ? text(el) : null]);
+        const u = dh ? abs(dh) : null;
+        if (dh && (!u || !onSite(u) || NOT_TITLE.test(u.pathname))) return;
+        consider(el, u, [el.querySelector('img')?.getAttribute('alt'), el.getAttribute('aria-label'), text(el.querySelector('[class*="title" i],[class*="name" i]')), text(el).length < 160 ? text(el) : null]);
       });
     }
     // Best candidates first; the navigator verifies the page and falls back to the next one.

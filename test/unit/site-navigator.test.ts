@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Store } from '../../app/core/db/store';
 import { parseRecipes, recipeFor } from '../../app/core/sources/recipes';
 import { deriveEpisodeUrl, searchQueries, titleKey } from '../../electron/siteNavigator';
+import { isSourceCatalogueUrl } from '../../app/core/sources/text';
 import { pageScript } from '../../electron/sitePage';
 
 describe('site navigator helpers', () => {
@@ -24,6 +25,13 @@ describe('site navigator helpers', () => {
     expect(searchQueries(['Frieren: Beyond Journey’s End', 'Sousou no Frieren'])).toEqual(['Frieren Beyond Journeys End', 'Sousou no Frieren', 'Frieren']);
     expect(searchQueries(['Re:ZERO -Starting Life in Another World-'])).toEqual(['Re ZERO Starting Life in Another World']);
     expect(searchQueries(['One Piece', 'ONE PIECE'])).toEqual(['One Piece']);
+  });
+
+  it('distinguishes provider catalogue routes and watch links', () => {
+    expect(isSourceCatalogueUrl('https://stream-one.test/search')).toBe(true);
+    expect(isSourceCatalogueUrl('https://stream-one.test/#/catalogue?ep=1')).toBe(true);
+    expect(isSourceCatalogueUrl('https://stream-one.test/watch/star-painter-2?ep=1')).toBe(false);
+    expect(searchQueries(["A Painter's Tale Season 2", 'Gaka Monogatari 2nd Season'])).toContain("A Painter's Tale");
   });
 
   it('serialises the in-page script with its arguments', () => {

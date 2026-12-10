@@ -124,6 +124,16 @@ export function videoScore(videoTitle: string, titles: string[]): number {
   return titleScore(cleaned, titles);
 }
 
+/** Catalogue routes never count as confirmed episode playback. */
+export function isSourceCatalogueUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const route = url.pathname + '/' + url.hash.replace(/^#/, '').split('?')[0];
+    return /(?:^|\/)(?:search|browse|catalogue|catalog|filter|schedule|az-list|a-z-list)(?:\/|$)/i.test(route) ||
+      (url.pathname === '/' && (url.searchParams.has('q') || url.searchParams.has('search')));
+  } catch { return false; }
+}
+
 /** Self-contained because the rendered-page navigator serializes it into an isolated world.
  * Season and part/cour are separate axes; an omitted number is unknown, not Season 1.
  */
@@ -139,10 +149,11 @@ export function seriesMarkers(value: string): {title:string;season:number|null;p
       return ' ';
     });
   };
-  read('season',new RegExp('\\bseason\\s*'+number+'\\b','gi'));
+  read('season',new RegExp('\\bseason[\\s_-]*'+number+'\\b','gi'));
   read('season',/\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/gi);
   read('season',/\bS(\d{1,2})(?:\s*E\d{1,4})?\b/gi);
   read('season',/(?:第\s*)?(\d{1,2})\s*期/g);
+  read('season',/(?:시즌|ซีซั่น)\s*(\d{1,2})\b/g);
   read('part',new RegExp('\\b(?:part|cour)\\s*'+number+'\\b','gi'));
   read('part',/\b(\d{1,2})(?:st|nd|rd|th)\s+(?:part|cour)\b/gi);
   read('part',/(?:第\s*)?(\d{1,2})\s*クール/g);

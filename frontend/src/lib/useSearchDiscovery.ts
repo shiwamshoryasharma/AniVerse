@@ -29,23 +29,22 @@ export function useSearchDiscovery(open: boolean, privacy: PrivacyState | undefi
   const byId = useMemo(() => new Map(catalogue.map(media => [media.id, media])), [catalogue]);
   const privateIds = useMemo(() => new Set(privacy?.privateMediaIds), [privacy]);
   const recent = history?.recent.filter(id => !privateIds.has(id)) ?? [];
-  const missing = recent.filter(id => !byId.get(id)?.genres?.length).slice(0, 2);
-  const enrich = new Set(missing.length ? missing : recent.slice(0, 1));
+  const enrich = new Set([...new Set([...recent.slice(0, 2), ...recent.filter(id => !byId.get(id)?.genres?.length)])].slice(0, 3));
   const learned = useQueries({ queries: recent.map(id => ({
     queryKey: keys.details(id), staleTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false,
     enabled: (query: Query) => enrich.has(id) && query.state.data === undefined,
     queryFn: () => call('meta.details', { id }),
   })) });
   const seeds = recent.map((id, index) => learned[index]?.data ?? byId.get(id));
-  const related = learned.flatMap(({ data }) => data?.recommendations ?? []);
+  const related = learned.map(({ data }) => data?.recommendations ?? []);
   const excluded = useMemo(() => new Set([...(history?.watched ?? []), ...privateIds]), [history, privateIds]);
-  const ready = open && !!privacy && (!personalize || !!history);
+  const ready = open && !!privacy && (!personalize || !!history || profile.isError);
   const ranked = ready ? rankSuggestions(catalogue, seeds, related, excluded, showAdult) : { items: [], personalized: false };
   return {
     ...ranked,
     pending: open && (!privacy || (personalize && profile.isPending) || (!ranked.items.length && ready &&
       (home.isFetching || learned.some(query => query.isFetching)))),
-    unavailable: (personalize && profile.isError && !history) || (ready && home.isError && !ranked.items.length),
+    unavailable: ready && home.isError && !ranked.items.length,
   };
 }
 

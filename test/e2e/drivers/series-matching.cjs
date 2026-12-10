@@ -26,6 +26,16 @@ app.whenReady().then(async()=>{
   await load(card('first','My Hero Academia')+card('second','My Hero Academia Season 2')+card('third','My Hero Academia Season 3'));
   const seasons=await op({op:'findTitle',titles:['My Hero Academia Season 2'],season:2});
   check('Explicit seasons remain distinct and the unqualified parent is not accepted for Season 2',seasons?.length===1&&seasons[0].href.endsWith('/second'),seasons);
+  const alternate = ['Star Painter Season 2', 'Hoshi no Gaka 2nd Season', 'Star Painter'];
+  await load(card('star-painter', 'Star Painter') + card('hoshi-no-gaka-2', 'Hoshi no Gaka 2') +
+    '<a href="/anime/star-painter-season-1" aria-label="Star Painter Season 2">Star Painter</a>');
+  const sequel = await op({ op: 'findTitle', titles: alternate, season: 2 });
+  check('An alternate title with a bare sequel suffix wins over conflicting and unnumbered results', sequel?.length === 1 && sequel[0].href.endsWith('/hoshi-no-gaka-2'), sequel);
+  const original = await op({ op: 'findTitle', titles: ['Hoshi no Gaka', 'Star Painter'], season: 1 });
+  check('A bare Season 2 suffix cannot satisfy a Season 1 request', original?.every(hit => !hit.href.endsWith('/hoshi-no-gaka-2')), original);
+  await load('<h1>Star Painter Season 1</h1><h2>Star Painter Season 2</h2>');
+  const conflict = await op({ op: 'titleCheck', titles: alternate, season: 2 });
+  check('The main heading rejects a conflicting season despite a matching recommendation', conflict.conflict && conflict.score === 0, conflict);
   await load(card('native','桃源暗鬼 日光・華厳の滝編')+card('parent','桃源暗鬼'));
   const native=await op({op:'findTitle',titles:[...titles,'桃源暗鬼 日光・華厳の滝編'],season:2});
   check('A Japanese arc alias works without confusing the Japanese parent title',native?.[0]?.href.endsWith('/native'),native);
