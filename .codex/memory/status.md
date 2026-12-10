@@ -2,6 +2,12 @@
 
 Snapshot: 2026-10-31, Asia/Calcutta. Scoped source/runtime validation is recorded below; it is not certification of every external service or device.
 
+## Windows 2.7.1 scroll position (2026-12-10)
+
+The Home grid used a 360 px off-screen placeholder that grew to 1,331 px when the browser laid it out. The measured scroll position reversed by about 796 px during an upward wheel step in 2.7.0. Removing the generic section height estimate preserves scroll geometry. The dedicated history layout and lazy image loading keep their existing behavior.
+
+The 2.7.1 build passes typecheck, lint, two 432-test unit runs, 23 desktop UI and playback checks, and the Home wheel regression at 1,200 and 1,024 px. The before-and-after evidence is in test/artifacts/ui-2.7.1.
+
 ## Windows 2.7.0 metadata, search and episode forecasting (2026-12-10)
 
 The existing Rust module now maps AniList cards and details, ranks normalized title aliases and forecasts episodes from confirmed dates and recent airing intervals. AniList retains its existing HTTP, cache and rate-gate path. Android retains the portable metadata implementation. The Windows renderer keeps the existing layout and release labels.

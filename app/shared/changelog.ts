@@ -5,6 +5,11 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.7.1',date:'2026-12-10',title:'Stable scrolling',
+   summary:'Keep your place when scrolling past sections on the Home page.',
+   items:[
+    {kind:'fixed',icon:'fix',title:'Keep your scroll position',description:'Off-screen sections keep their full height so opening them cannot push the page back down while you scroll up.'},
+   ]},
   {version:'2.7.0',date:'2026-12-10',title:'More accurate episode dates and source navigation',
    summary:'Use confirmed broadcast times when available and improve source switching, metadata and search.',
    items:[

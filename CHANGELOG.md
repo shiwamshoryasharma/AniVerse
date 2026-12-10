@@ -2,6 +2,12 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.7.1 Windows · 2026-12-10
+
+- Keep page sections at a stable height so the page no longer jumps down while you scroll up.
+
+[Windows release notes](docs/releases/2.7.1.md)
+
 ## 2.7.0 Windows · 2026-12-10
 
 - Use confirmed broadcast dates and recent airing intervals for episode forecasts.

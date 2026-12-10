@@ -271,9 +271,7 @@ button.chip.tag:hover, .chip.tag:hover {
   .desktop-search-detail { display: none; }
 }
 
-/* ---------------------------------------------------------------- off-screen work */
-/* Rails below the fold skip layout and paint until they scroll near the viewport. */
-.section:not(:hover, :focus-within) { content-visibility: auto; contain-intrinsic-size: auto 360px; }
+/* Keep section heights stable while scrolling and raise interactive cards above nearby rails. */
 .section:is(:hover, :focus-within):has(.mcard, .rail-arrows) { position: relative; z-index: 3; }
 .rail-track {
   padding: 13px 9px 14px;
