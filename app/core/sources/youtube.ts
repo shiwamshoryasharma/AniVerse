@@ -6,6 +6,7 @@ import { type FetchFn, requestJson } from '../net/http';
 import { AppError, decodeEntities } from '../util';
 import { parseEpisodeNumber, videoScore } from './text';
 import type { SiteFetcher, SourceAdapter } from './types';
+import type { RustWebParser } from './webParser';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const MATCH_THRESHOLD = 0.6;
@@ -36,6 +37,7 @@ export class YouTubeAdapter implements SourceAdapter {
     private site: SiteFetcher,
     private store: Store,
     private apiKey: () => string,
+    private parser: Pick<RustWebParser, 'youtubeChannel' | 'youtubeFeed'>,
   ) {}
 
   capabilities() {
@@ -44,11 +46,12 @@ export class YouTubeAdapter implements SourceAdapter {
 
   async match(source: SourceInfo, entry: SiteEntry, media: MediaRef): Promise<SourceMatch> {
     const cacheContext=this.store.cacheContext();
-    const channel = await this.resolveChannel(source.id, entry);
+    const partition = source.partition.startsWith('private-') ? source.partition : undefined;
+    const channel = await this.resolveChannel(source.id, entry, partition);
     const cacheKey = `yt:eps:${channel.channelId}:${media.id}:${this.apiKey() ? 'api' : 'rss'}`;
-    const cached = this.store.cacheGet<{ episodes: SourceEpisode[]; note: string | null }>(cacheKey);
-    const result = cached ?? (this.apiKey() ? await this.episodesViaApi(channel, media) : await this.episodesViaRss(source.id, channel, media));
-    if (!cached) this.store.cacheSet(cacheKey, result, result.episodes.length ? 6 * 3600 : 1800, cacheContext);
+    const cached = partition ? null : this.store.cacheGet<{ episodes: SourceEpisode[]; note: string | null }>(cacheKey);
+    const result = cached ?? (this.apiKey() ? await this.episodesViaApi(channel, media) : await this.episodesViaRss(source.id, channel, media, partition));
+    if (!cached && !partition) this.store.cacheSet(cacheKey, result, result.episodes.length ? 6 * 3600 : 1800, cacheContext);
     return {
       sourceId: source.id,
       mode: 'episodes',
@@ -87,7 +90,7 @@ export class YouTubeAdapter implements SourceAdapter {
     });
   }
 
-  async resolveChannel(sourceId: string, entry: SiteEntry): Promise<ChannelInfo> {
+  private async resolveChannel(sourceId: string, entry: SiteEntry, partition?: string): Promise<ChannelInfo> {
     const yt = entry.youtube;
     if (!yt) throw new AppError('config', `${entry.url} is not a YouTube channel URL.`);
     if (yt.channelId) return { channelId: yt.channelId, title: null };
@@ -105,16 +108,11 @@ export class YouTubeAdapter implements SourceAdapter {
       if (item) info = { channelId: item.id, title: item.snippet.title };
     } else {
       // One-time lookup of the public channel page to read its canonical channel id.
-      const page = await this.site.get(sourceId, `https://www.youtube.com/${yt.handle}`);
-      const id =
-        page.text.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/)?.[1] ??
-        page.text.match(/"externalId":"(UC[\w-]{22})"/)?.[1] ??
-        page.text.match(/<meta itemprop="identifier" content="(UC[\w-]{22})"/)?.[1];
-      const title = page.text.match(/<meta property="og:title" content="([^"]+)"/)?.[1];
-      if (id) info = { channelId: id, title: title ? decodeEntities(title) : null };
+      const page = await this.site.get(sourceId, `https://www.youtube.com/${yt.handle}`, partition ? { partition } : undefined);
+      info = this.parser.youtubeChannel(page.text);
     }
     if (!info) throw new AppError('not-found', `Could not resolve YouTube channel ${yt.handle}.`);
-    this.store.setKv(kvKey, info);
+    if (!partition) this.store.setKv(kvKey, info);
     return info;
   }
 
@@ -165,9 +163,9 @@ export class YouTubeAdapter implements SourceAdapter {
     return { episodes, note: episodes.length ? null : 'No official uploads matched this title on this channel.' };
   }
 
-  private async episodesViaRss(sourceId: string, channel: ChannelInfo, media: MediaRef): Promise<{ episodes: SourceEpisode[]; note: string | null }> {
-    const feed = await this.site.get(sourceId, `https://www.youtube.com/feeds/videos.xml?channel_id=${channel.channelId}`, { accept: 'application/atom+xml' });
-    const videos = parseYouTubeFeed(feed.text).filter((v) => videoScore(v.title, media.titles) >= MATCH_THRESHOLD);
+  private async episodesViaRss(sourceId: string, channel: ChannelInfo, media: MediaRef, partition?: string): Promise<{ episodes: SourceEpisode[]; note: string | null }> {
+    const feed = await this.site.get(sourceId, `https://www.youtube.com/feeds/videos.xml?channel_id=${channel.channelId}`, { accept: 'application/atom+xml', ...(partition ? { partition } : {}) });
+    const videos = parseYouTubeFeed(this.parser, feed.text).filter((v) => videoScore(v.title, media.titles) >= MATCH_THRESHOLD);
     const episodes = toEpisodes(videos);
     return {
       episodes,
@@ -176,19 +174,10 @@ export class YouTubeAdapter implements SourceAdapter {
   }
 }
 
-export function parseYouTubeFeed(xml: string): VideoCandidate[] {
-  return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => {
-    const block = m[1];
-    return {
-      videoId: block.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/)?.[1] ?? '',
-      title: decodeEntities(block.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ''),
-      thumbnail: block.match(/<media:thumbnail url="([^"]+)"/)?.[1] ?? null,
-      publishedAt: (() => {
-        const p = block.match(/<published>([^<]+)<\/published>/)?.[1];
-        return p ? Math.floor(Date.parse(p) / 1000) : null;
-      })(),
-    };
-  }).filter((v) => v.videoId);
+export function parseYouTubeFeed(parser: Pick<RustWebParser, 'youtubeFeed'>, xml: string): VideoCandidate[] {
+  return parser.youtubeFeed(xml).map(({ published, ...video }) => ({
+    ...video, publishedAt: published ? Math.floor(Date.parse(published) / 1000) : null,
+  }));
 }
 
 export function toEpisodes(videos: VideoCandidate[]): SourceEpisode[] {

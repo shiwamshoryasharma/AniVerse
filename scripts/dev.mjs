@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {prepareSecurity} from './prepare-security.mjs';
+import {prepareWebParser} from './prepare-web-parser.mjs';
 import { mainOptions, preloadOptions } from './build.mjs';
 
 import { prepareQuantumAudio, copyQuantumAudio } from './quantum-assets.mjs';
@@ -16,6 +17,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const electronBinary = createRequire(import.meta.url)('electron');
 
 prepareSecurity();
+prepareWebParser();
 const quantumDir = path.join(root, 'dist/renderer');
 if (process.platform === 'win32') {
   prepareQuantumAudio();

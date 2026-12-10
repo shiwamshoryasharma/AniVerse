@@ -2,6 +2,38 @@
 
 Snapshot: 2026-10-31, Asia/Calcutta. Scoped source/runtime validation is recorded below; it is not certification of every external service or device.
 
+## Windows 2.7.0 metadata, search and episode forecasting (2026-12-10)
+
+The existing Rust module now maps AniList cards and details, ranks normalized title aliases and forecasts episodes from confirmed dates and recent airing intervals. AniList retains its existing HTTP, cache and rate-gate path. Android retains the portable metadata implementation. The Windows renderer keeps the existing layout and release labels.
+
+Validation passed typecheck, lint and Rust Clippy. Two final unit runs passed 432 tests each. Electron checks passed 23 built-app UI and playback assertions, 48 navigation assertions and eight source-session assertions with synthetic profiles. The signed unpacked app launched as 2.7.0 and contained the exact tested main, preload, security and web module bytes. Fixtures do not establish live provider or installer-update behavior.
+
+Evidence is under test/artifacts/ui-2.7.0. VLC remains deferred.
+
+## Rust source fetching and sessions (2026-12-10)
+
+Rust now selects source partitions, exposes the metadata response limit, classifies HTTP and verification responses and computes the sign-in heuristic. Chromium retains source network transport and existing persistent cookie profiles. Incognito and private-title YouTube metadata use issued temporary partitions. Verification jobs are scoped to the Chromium session, and revocation cancels private work before clearing browser storage.
+
+Typecheck, lint, Rust Clippy, the production build and 430 unit tests passed. A loopback-only Electron fixture passed eight checks across two launches. It verifies an actual fixture browser login across restart, isolated incognito and private-title fetches, and cancellation and cookie cleanup when a private lease expires. The built-app series fixture passed all 22 playback, source and UI checks. No live provider login was used. VLC remains deferred.
+
+Evidence is in test/artifacts/source-sessions and test/artifacts/series-ui.json.
+
+## Rust source navigation (2026-12-10)
+
+The existing Rust WASM now recognizes catalogue and episode routes, generates search queries, and plans current, cached and sibling episode navigation. Electron retains browser/session ownership and isolated-world DOM control. Dynamic navigation releases focused-player state before searching from the configured source home, invalidates stale focus callbacks, and focuses the verified episode.
+
+Typecheck, lint, Clippy and production build passed. Both unit runs passed all 429 tests. The final Electron fixtures passed 48 navigation checks, 11 season/series matching checks and 22 built-app UI/playback checks. Navigation previously failed 13 checks, recorded in the [focused-player bug report](../../.bugs/source-search-while-watching.md). The runtime checks used neutral source fixtures and a local clip. The VLC issue remains deferred.
+
+Evidence is in test/artifacts/source-navigation, test/artifacts/navigation-learning.json, test/artifacts/series-matching.json, and test/artifacts/series-ui.json.
+
+## Rust web parsing (2026-12-10)
+
+The Electron main checkout now loads the import-free Rust web parser for generic source discovery and public YouTube channel and feed metadata. Chromium still drives rendered source searches and owns the player sessions. The VLC issue remains open separately.
+
+Typecheck, lint, Rust Clippy, production build, 426 unit tests, and 22 production Electron fixture checks passed. The independent navigation-learning fixture produced the same 13 failures on release 2.6.0 and the Rust parser build. The focused-player search issue is recorded in [.bugs](../../.bugs/source-search-while-watching.md). No live provider or receiving VLC device was used.
+
+Evidence is under test/artifacts/web-parser, test/artifacts/navigation-learning.json, and test/artifacts/series-ui.json.
+
 ## Version 2.1.0 (2026-10-31)
 
 The user rejected 2.0.2's observed-session filter and requested a 2.1.0 release. Actual public source UI inspection confirms that DUB lists mixed series even when dubbing lags, and SUB includes mixed plus sub-only. Source identities remain only in ignored configuration/evidence.

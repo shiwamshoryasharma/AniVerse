@@ -1,7 +1,7 @@
 {
   "name": "aniverse",
   "productName": "AniVerse",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": true,
   "description": "Desktop anime hub: AniList-powered browsing, isolated source sessions, custom HLS/DASH/MP4 player and AniList/MAL sync.",
   "author": {
@@ -24,7 +24,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p frontend/tsconfig.json --noEmit",
     "lint": "oxlint app electron frontend/src",
-    "pretest": "node scripts/prepare-security.mjs",
+    "pretest": "node scripts/prepare-security.mjs && node scripts/prepare-web-parser.mjs",
     "test": "vitest run --config test/vitest.config.ts",
     "test:e2e": "node test/e2e/smoke.mjs",
     "test:live": "node test/e2e/sources.mjs",
@@ -46,7 +46,6 @@
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "6.8.11",
     "multicast-dns": "^7.2.5",
-    "node-html-parser": "^9.0.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {

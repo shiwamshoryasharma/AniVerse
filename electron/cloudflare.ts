@@ -14,7 +14,7 @@ const USER_WAIT_MS = 180000;
  * Nothing here clicks, solves or fingerprints on the user's behalf.
  */
 export class CloudflareSolver {
-  private pending = new Map<string, Promise<void>>();
+  private pending = new WeakMap<Session, Map<string, Promise<void>>>();
 
   constructor(
     private parent: () => BrowserWindow | null,
@@ -23,15 +23,22 @@ export class CloudflareSolver {
     private canShow = true,
   ) {}
 
-  solve(sourceId: string, sourceName: string, ses: Session, url: string): Promise<void> {
-    const running = this.pending.get(sourceId);
+  solve(sourceId: string, sourceName: string, ses: Session, url: string, lifetime: AbortSignal): Promise<void> {
+    if (lifetime.aborted) return Promise.reject(lifetime.reason);
+    let pending = this.pending.get(ses);
+    if (!pending) {
+      pending = new Map();
+      this.pending.set(ses, pending);
+    }
+    const running = pending.get(sourceId);
     if (running) return running;
-    const job = this.run(sourceId, sourceName, ses, url).finally(() => this.pending.delete(sourceId));
-    this.pending.set(sourceId, job);
+    const jobs = pending;
+    const job = this.run(sourceId, sourceName, ses, url, lifetime).finally(() => jobs.delete(sourceId));
+    jobs.set(sourceId, job);
     return job;
   }
 
-  private run(sourceId: string, sourceName: string, ses: Session, url: string): Promise<void> {
+  private run(sourceId: string, sourceName: string, ses: Session, url: string, lifetime: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const parent = this.parent();
       const win = new BrowserWindow({
@@ -51,12 +58,13 @@ export class CloudflareSolver {
       const finish = (err?: Error) => {
         if (settled) return;
         settled = true;
+        lifetime.removeEventListener('abort', cancel);
         clearInterval(poll);
         clearTimeout(showTimer);
         clearTimeout(giveUp);
         if (!win.isDestroyed()) win.destroy();
         if (err) {
-          this.emit({ sourceId, state: 'failed', message: err.message });
+          if (!lifetime.aborted) this.emit({ sourceId, state: 'failed', message: err.message });
           reject(err);
         } else {
           this.emit({ sourceId, state: 'cleared', message: `${sourceName} verified.` });
@@ -74,6 +82,7 @@ export class CloudflareSolver {
         if (cookies.length || !/cloudflare/i.test(title)) finish();
       };
 
+      const cancel = () => finish(new AppError('cloudflare', 'Source verification ended with its session.'));
       this.emit({ sourceId, state: 'checking', message: `Checking ${sourceName} with Cloudflare…` });
       const poll = setInterval(() => void check(), 800);
       const showTimer = setTimeout(() => {
@@ -88,7 +97,9 @@ export class CloudflareSolver {
       const giveUp = setTimeout(() => finish(new AppError('cloudflare', `${sourceName}: verification timed out.`)), USER_WAIT_MS);
       win.on('closed', () => finish(new AppError('cloudflare', shown ? `${sourceName}: verification window closed.` : `${sourceName}: verification failed.`)));
       win.webContents.on('did-finish-load', () => void check());
-      win.loadURL(url).catch(() => undefined);
+      lifetime.addEventListener('abort', cancel, { once: true });
+      if (lifetime.aborted) cancel();
+      else win.loadURL(url).catch(() => undefined);
     });
   }
 }

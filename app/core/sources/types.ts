@@ -8,13 +8,19 @@ export interface SiteResponse {
   headers: Record<string, string>;
 }
 
+export interface SiteFetchOptions {
+  accept?: string;
+  timeoutMs?: number;
+  partition?: string;
+}
+
 /**
  * Fetches pages *inside a source's isolated session* (its cookies, user agent
  * and Cloudflare clearance). Implemented by the Electron layer, which runs a
  * Cloudflare challenge in a real browser window when one is detected.
  */
 export interface SiteFetcher {
-  get(sourceId: string, url: string, opts?: { accept?: string; timeoutMs?: number }): Promise<SiteResponse>;
+  get(sourceId: string, url: string, opts?: SiteFetchOptions): Promise<SiteResponse>;
 }
 
 /**

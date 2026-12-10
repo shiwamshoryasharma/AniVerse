@@ -15,6 +15,7 @@ import { AniListClient } from '../app/core/metadata/anilist';
 import type { FetchFn } from '../app/core/net/http';
 import { SettingsService } from '../app/core/settings';
 import { SourceRegistry, WebSiteAdapter } from '../app/core/sources/registry';
+import { RustWebParser } from '../app/core/sources/webParser';
 import { YouTubeAdapter } from '../app/core/sources/youtube';
 import { AniListSync, MalSync } from '../app/core/sync/providers';
 import { SyncService } from '../app/core/sync/syncService';
@@ -271,18 +272,20 @@ async function bootstrap() {
 
   // The registry needs a fetcher and the fetcher needs the registry: wire lazily.
   let sessions!: SessionManager;
-  const fetcher = { get: (id: string, url: string, opts?: { accept?: string; timeoutMs?: number }) => sessions.get(id, url, opts) };
+  const fetcher: Pick<SessionManager, 'get'> = { get: (id, url, opts) => sessions.get(id, url, opts) };
+  const webParser = new RustWebParser(() => readFileSync(path.join(__dirname, 'web-parser.wasm')));
   const anilist = new AniListClient(apiFetch, store, {
     showAdult: () => settings.get().appearance.showAdult,
     token: () => store.getAccount('anilist')?.token ?? null,
-  });
-  const youtube = new YouTubeAdapter(apiFetch, fetcher, store, () => settings.get().accounts.youtubeApiKey);
+  }, webParser);
+  const youtube = new YouTubeAdapter(apiFetch, fetcher, store, () => settings.get().accounts.youtubeApiKey, webParser);
   const sourceAudio=new SourceAudioIndex();
   let navigator!: SiteNavigator;
-  const registry = new SourceRegistry(store, fetcher, [new WebSiteAdapter(), youtube], () => navigator.book());
+  const registry = new SourceRegistry(store, fetcher, [new WebSiteAdapter(), youtube], webParser, () => navigator.book());
   navigator = new SiteNavigator(
     store,
     registry,
+    webParser,
     paths.recipesFile,
     (e) => emit('site.status', e),
     (wc) => probe.probe(wc.id),
@@ -303,6 +306,7 @@ async function bootstrap() {
     (n) => emit('app.notice', n),
     (e) => emit('cloudflare.status', e),
     security,
+    webParser,
     () => store.isIncognito(),
     (guest, destination) => navigator.navigationBlocked(guest, destination),
     mp4DownloadFolder,
@@ -438,7 +442,7 @@ async function bootstrap() {
       if (error) throw new AppError('config', error);
       return { path: paths.sitesFile };
     },
-    'sources.match': ({ sourceId, media }) => registry.match(sourceId, media),
+    'sources.match': ({ sourceId, media }) => sessions.match(sourceId, media, store.isPrivate(media.id)),
     'sources.streams': ({ sourceId, ref }) => registry.streams(sourceId, ref),
     'sources.discover': async ({ id }) => {
       const source = await registry.discover(id, true);

@@ -19,6 +19,8 @@ const {Store,AniListClient}=createRequire(import.meta.url)(path.join(run,'seed.c
 const raw=JSON.parse(readFileSync(path.join(root,'test/fixtures/anilist-home.json'),'utf8')).data.trending.media[0];
 Object.assign(raw,{id:7,idMal:null,title:{english:'Skybound Chronicle: River Arc',romaji:'Skybound Chronicle: Kawa-hen',native:'空の旅 川編',userPreferred:'Skybound Chronicle: River Arc'},coverImage:{extraLarge:'',large:'',color:null},bannerImage:null,status:'FINISHED',episodes:3,synonyms:['Skybound Chronicle Season 2'],streamingEpisodes:[],externalLinks:[],relations:{edges:[]},recommendations:{nodes:[]},characters:{edges:[]},studios:{nodes:[]},tags:[]});
 const other={...raw,id:8,title:{english:'Sub Only Series',romaji:'Sub Only Series',native:null,userPreferred:'Sub Only Series'},synonyms:[]};
+const day=86400,broadcastAt=Math.floor(Date.now()/1000)+2*day;
+const airing={...raw,id:77,status:'RELEASING',episodes:6,nextAiringEpisode:{episode:4,airingAt:broadcastAt}};
 const data={Media:raw,Page:{media:[raw,other],airingSchedules:[{id:1,episode:1,airingAt:Math.floor(Date.now()/1000)-600,media:raw},{id:2,episode:1,airingAt:Math.floor(Date.now()/1000)-800,media:other}],pageInfo:{currentPage:1,total:2,hasNextPage:false}},trending:{media:[raw]},spotlight:{media:[]},popularSeason:{media:[]},upcoming:{media:[]},topRated:{media:[]},recent:{airingSchedules:[]}};
 const client=new AniListClient(async()=>new Response(JSON.stringify({data})),db,{showAdult:()=>false,token:()=>null});await client.details(7);await client.home();await client.latest();await client.browse({page:1,perPage:30});
 db.setKv('settings',{privacy:{adblock:false,blockPopups:true},updates:{autoCheck:false,autoDownload:false},player:{autoplay:false},appearance:{spoilerShield:false,accent:'festival'}});
@@ -29,9 +31,16 @@ try{
  app=await _electron.launch({args:[root],cwd:root,env:{...process.env,ANIVERSE_HEADLESS:'1',ANIVERSE_DATA_DIR:profile,ANIVERSE_CONFIG_DIR:config,TEMP:temp,TMP:temp,TMPDIR:temp},timeout:60000});
  await app.evaluate(({app,session},input)=>{
   globalThis.imageRequests=[];globalThis.seriesPaths=[];
-  const install=ses=>ses.protocol.handle('https',request=>{
+  const install=ses=>ses.protocol.handle('https',async request=>{
    const url=new URL(request.url);
-   if(url.hostname==='graphql.anilist.co')return new Response(JSON.stringify({data:input.data}),{headers:{'Content-Type':'application/json'}});
+   if(url.hostname==='graphql.anilist.co'){
+    const {query,variables}=await request.json();
+    const response=variables.id===77 ? (query.includes('recentAiring') ? {
+     recentAiring:{airingSchedules:[{episode:3,airingAt:input.broadcastAt-2*86400},{episode:2,airingAt:input.broadcastAt-4*86400}]},
+     upcomingAiring:{airingSchedules:[{episode:5,airingAt:input.broadcastAt+8*86400}]},
+    } : {Media:input.airing}) : input.data;
+    return new Response(JSON.stringify({data:response}),{headers:{'Content-Type':'application/json'}});
+   }
    if(url.hostname==='media-fixture.test')return new Response(Buffer.from(input.clip,'base64'),{headers:{'Content-Type':'video/mp4'}});
    if(url.hostname==='image-fixture.test'){if(url.pathname.includes('missing'))return new Response(null,{status:404});globalThis.imageRequests.push({partition:ses.getStoragePath(),url:url.pathname});return new Response(Buffer.from(input.images[Number(url.pathname.match(/\d+/)?.[0]??1)-1],'base64'),{headers:{'Content-Type':'image/jpeg'}});}
    globalThis.seriesPaths.push(url.pathname);
@@ -50,12 +59,21 @@ try{
    return new Response('<!doctype html><title>Skybound Chronicle: River Arc</title><style>body{background:#000;color:white}a{display:block}img{width:150px;height:85px}video{width:100%;height:100%}</style>'+(url.pathname==='/'?catalog():url.pathname.startsWith('/search')?search:video+series),{headers:{'Content-Type':'text/html'}});
   });
   install(session.defaultSession);install(session.fromPartition('persist:src-series-one-test'));app.on('session-created',install);
- },{data,clip,images});
+ },{data,clip,images,airing,broadcastAt});
  const page=await app.firstWindow();await page.setViewportSize({width:1560,height:1000});page.on('pageerror',error=>errors.push(error.message));await page.waitForSelector('.app');
  if(await page.locator('.release-dialog[open]').count())await page.getByRole('button',{name:'Got it',exact:true}).click();
  const rpc=(method,input)=>page.evaluate(({method,input})=>window.aniverse.invoke(method,input),{method,input});
  const go=hash=>page.evaluate(hash=>location.hash=hash,hash);
  assert.deepEqual(await rpc('sources.audio'),[]);
+ const ranked=await rpc('meta.search',{q:'Sub Only Series'});
+ assert.deepEqual(ranked.map(card=>card.id),[8,7]);
+ const forecast=await rpc('meta.details',{id:77});
+ assert.deepEqual(forecast.airingForecast,[
+  {episode:4,airingAt:broadcastAt,exact:true},
+  {episode:5,airingAt:broadcastAt+8*day,exact:true},
+  {episode:6,airingAt:broadcastAt+10*day,exact:false},
+ ]);
+ check('Desktop RPC uses native metadata, search ranking and exact and estimated broadcasts');
  const initial=page.getByRole('group',{name:'Latest episode audio availability'});await initial.waitFor();
  await initial.getByRole('button',{name:'DUB',exact:true}).click();
  await page.waitForFunction(()=>document.querySelectorAll('.source-catalogue .mcard').length===1);
@@ -86,8 +104,11 @@ try{
  const withoutTemplate=await rpc('sources.update',{id:'series-one-test',patch:{searchTemplate:null}});assert.equal(withoutTemplate.searchTemplate,null);
  const searched=await rpc('sources.catalogue',{sourceId:'series-one-test',audio:'all',page:1,query:{search:'Sub Only Series'}});
  assert.equal(searched.items.length,1);assert.equal(searched.items[0].media.id,8);assert.equal(searched.items[0].dub,0);
- await rpc('sources.update',{id:'series-one-test',patch:{searchTemplate:'https://series-one.test/search?q={query}'}});
  check('Unknown search URLs use the public website search form and preserve explicit zero DUB');
+ const discovered = await rpc('sources.discover', { id: 'series-one-test' });
+ assert.equal(discovered.searchTemplate, 'https://series-one.test/search?q={query}');
+ assert.equal(discovered.searchTemplateSource, 'form');
+ check('Electron source discovery loads the Rust parser through the production RPC');
 
  await go('#/watch/7/1?source=series-one-test');
  const suspended = page.locator('.websession-suspended webview');

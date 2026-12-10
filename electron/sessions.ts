@@ -3,12 +3,13 @@ import type {RustPolicy} from '../app/core/security/rustPolicy';
 import {SourceNetworkGuard} from './sourceNetwork';
 import { randomUUID } from 'node:crypto';
 import { app, Menu, session, shell, webContents, type Session, type WebContents } from 'electron';
-import { isChallengeTitle, isCloudflareChallenge } from '../app/core/net/cloudflare';
+import { isChallengeTitle } from '../app/core/net/cloudflare';
 import type { SourceRegistry } from '../app/core/sources/registry';
-import type { SiteFetcher, SiteResponse } from '../app/core/sources/types';
+import type { SiteFetcher, SiteFetchOptions, SiteResponse } from '../app/core/sources/types';
 import { siteDomain } from '../app/core/sources/web';
+import type { RustWebParser } from '../app/core/sources/webParser';
 import { AppError } from '../app/core/util';
-import type { AppNotice, CloudflareEvent, Settings, SourceInfo } from '../app/shared/types';
+import type { AppNotice, CloudflareEvent, MediaRef, Settings, SourceInfo } from '../app/shared/types';
 import type { Adblocker } from './adblock';
 import type { CloudflareSolver } from './cloudflare';
 import { SourceMp4Download } from './sourceMp4Download';
@@ -36,8 +37,13 @@ export function browserUserAgent(): string {
   return app.userAgentFallback.replace(/\s(aniverse|AniVerse|Electron)\/\S+/g, '');
 }
 
+interface SourceSession {
+  session: Session;
+  lifetime: AbortController;
+}
+
 export class SessionManager implements SiteFetcher {
-  private configured = new Set<string>();
+  private configured = new Map<string, SourceSession>();
   private networkGuards=new Map<string,SourceNetworkGuard>();
   private guests = new Map<number, string>();
   private challengeTimers = new Map<number, NodeJS.Timeout>();
@@ -47,9 +53,13 @@ export class SessionManager implements SiteFetcher {
   private currentIssued(source:SourceInfo):SourceInfo|null {
     try{return {...this.registry.get(source.id),partition:source.partition};}catch{return null;}
   }
-  privateLease(){
-    const leaseId=randomUUID();
-    const sources=this.registry.list().map(source=>({...source,partition:'private-'+leaseId+'-'+source.id}));
+  privateLease(entries = this.registry.list()) {
+    const leaseId = randomUUID();
+    const sources = entries.map(source => {
+      const partition = this.webParser.sourcePartition({ operation: 'issue', lease: leaseId, sourceId: source.id });
+      if (!partition) throw new AppError('internal', 'Could not create a private source partition.');
+      return { ...source, partition };
+    });
     this.privateLeases.set(leaseId,sources);return {leaseId,sources};
   }
   sourceList():SourceInfo[]{
@@ -58,14 +68,35 @@ export class SessionManager implements SiteFetcher {
     return this.privateLeases.get(this.incognitoLease)!.map(source=>this.currentIssued(source)).filter((source):source is SourceInfo=>!!source);
   }
   closeGuests(){for(const id of this.guests.keys()){const guest=webContents.fromId(id);if(guest&&!guest.isDestroyed())guest.close({waitForBeforeUnload:false});}}
-  async releasePrivate(leaseId:string){
-    const sources=this.privateLeases.get(leaseId);if(!sources)return;
-    for(const id of this.guests.keys()){const guest=webContents.fromId(id);if(guest&&sources.some(s=>session.fromPartition(s.partition)===guest.session))guest.close({waitForBeforeUnload:false});}
-    this.privateLeases.delete(leaseId);if(this.incognitoLease===leaseId)this.incognitoLease=null;
-    await Promise.all(sources.map(async source=>{
-      if(!this.configured.has(source.partition))return;
-      const ses=session.fromPartition(source.partition);this.adblock.detach(ses);this.configured.delete(source.partition);this.networkGuards.delete(source.partition);
-      await Promise.all([ses.clearStorageData(),ses.clearCache()]);
+  async releasePrivate(leaseId: string) {
+    const sources = this.privateLeases.get(leaseId);
+    if (!sources) return;
+    this.privateLeases.delete(leaseId);
+    if (this.incognitoLease === leaseId) this.incognitoLease = null;
+
+    const released = new Set<Session>();
+    for (const { partition } of sources) {
+      const scope = this.configured.get(partition);
+      if (!scope) continue;
+      this.configured.delete(partition);
+      this.networkGuards.delete(partition);
+      scope.lifetime.abort(new Error('Private source session ended.'));
+      released.add(scope.session);
+    }
+    for (const id of this.guests.keys()) {
+      const guest = webContents.fromId(id);
+      if (guest && !guest.isDestroyed() && released.has(guest.session)) {
+        this.guests.delete(id);
+        guest.close({ waitForBeforeUnload: false });
+      }
+    }
+    await Promise.all([...released].map(async ses => {
+      try {
+        await ses.closeAllConnections().catch(() => undefined);
+        await Promise.all([ses.clearStorageData(), ses.clearCache()]);
+      } finally {
+        this.adblock.detach(ses);
+      }
     }));
   }
   async clearPrivate(){await Promise.all([...this.privateLeases.keys()].map(id=>this.releasePrivate(id)));}
@@ -78,6 +109,7 @@ export class SessionManager implements SiteFetcher {
     private notify: (n: AppNotice) => void,
     private emitCloudflare: (e: CloudflareEvent) => void,
     private security:RustPolicy,
+    private webParser: Pick<RustWebParser, 'sourceBodyLimit' | 'sourceResponse' | 'sourcePartition' | 'sourceSignedIn'>,
     private privateSessionActive:()=>boolean=()=>false,
     private navigationBlocked?: (guest: WebContents, destination?: string) => boolean,
     private downloadFolder: () => string | null = () => null,
@@ -86,10 +118,24 @@ export class SessionManager implements SiteFetcher {
 
   /** Creates/configures the isolated session for a source (idempotent). */
   ensure(source: SourceInfo): Session {
-    if(this.privateSessionActive()&&source.partition.startsWith('persist:'))source=this.sourceList().find(s=>s.id===source.id)??source;
-    const ses = session.fromPartition(source.partition,{cache:source.partition.startsWith('persist:')});
-    if (!this.configured.has(source.partition)) {
-      this.configured.add(source.partition);
+    return this.ensureScope(source).session;
+  }
+
+  private ensureScope(source: SourceInfo): SourceSession {
+    const incognito = this.privateSessionActive();
+    const replacement = incognito && source.partition.startsWith('persist:')
+      ? this.sourceList().find(candidate => candidate.id === source.id) : undefined;
+    const issued = source.partition.startsWith('private-') && this.sourceForPartition(source.partition)?.id === source.id;
+    const partition = this.webParser.sourcePartition({
+      operation: 'resolve', requested: source.partition, issued, incognito, incognitoPartition: replacement?.partition ?? null,
+    });
+    if (partition === null) throw new AppError('unauthorised', 'This source session is unavailable.');
+    source = replacement ?? source;
+    let scope = this.configured.get(partition);
+    const ses = scope?.session ?? session.fromPartition(partition, { cache: partition.startsWith('persist:') });
+    if (!scope) {
+      scope = { session: ses, lifetime: new AbortController() };
+      this.configured.set(partition, scope);
       ses.setUserAgent(browserUserAgent());
       ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen' || permission === 'clipboard-sanitized-write'));
       ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen' || permission === 'clipboard-sanitized-write');
@@ -117,7 +163,7 @@ export class SessionManager implements SiteFetcher {
       }
     }
     this.applyAdblock(source, ses);
-    return ses;
+    return scope;
   }
 
   private applyAdblock(source: SourceInfo, ses: Session) {
@@ -130,7 +176,8 @@ export class SessionManager implements SiteFetcher {
   /** Re-applies per-source settings after config or settings changes. */
   refresh() {
     for (const source of [...this.registry.list(),...this.issuedSources()]) {
-      if (this.configured.has(source.partition)) this.applyAdblock(source, session.fromPartition(source.partition));
+      const scope = this.configured.get(source.partition);
+      if (scope) this.applyAdblock(source, scope.session);
     }
     this.adblock.setEnabled(this.settings().privacy.adblock);
   }
@@ -141,7 +188,10 @@ export class SessionManager implements SiteFetcher {
   }
 
   sourceForSession(ses: Session): SourceInfo | null {
-    return [...this.registry.list(),...this.issuedSources()].find((s) => this.configured.has(s.partition) && session.fromPartition(s.partition) === ses) ?? null;
+    for (const [partition, scope] of this.configured) {
+      if (scope.session === ses) return this.sourceForPartition(partition);
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------- webviews
@@ -293,27 +343,46 @@ export class SessionManager implements SiteFetcher {
 
   // ---------------------------------------------------------------- SiteFetcher
 
-  async get(sourceId: string, url: string, opts: { accept?: string; timeoutMs?: number } = {}): Promise<SiteResponse> {
+  async match(sourceId: string, media: MediaRef, privateTitle: boolean) {
     const source = this.registry.get(sourceId);
-    const ses = this.ensure(source);
-    let res = await this.fetchOnce(ses, url, opts);
-    if (isCloudflareChallenge(res.status, res.headers, res.text)) {
+    if (!privateTitle || source.kind !== 'youtube') return this.registry.match(sourceId, media);
+    if (this.privateSessionActive()) {
+      const scoped = this.sourceList().find(source => source.id === sourceId);
+      if (!scoped) throw new AppError('unauthorised', 'This source session is unavailable.');
+      return this.registry.match(sourceId, media, scoped.partition);
+    }
+    const { leaseId, sources: [scoped] } = this.privateLease([source]);
+    try {
+      return await this.registry.match(sourceId, media, scoped.partition);
+    } finally {
+      await this.releasePrivate(leaseId);
+    }
+  }
+
+  async get(sourceId: string, url: string, opts: SiteFetchOptions = {}): Promise<SiteResponse> {
+    const source = opts.partition ? this.sourceForPartition(opts.partition) : this.registry.get(sourceId);
+    if (source?.id !== sourceId) throw new AppError('unauthorised', 'This source session is unavailable.');
+    const { session: ses, lifetime } = this.ensureScope(source);
+    let res = await this.fetchOnce(ses, url, opts, lifetime.signal);
+    let result = this.webParser.sourceResponse(res.status, res.headers, res.text);
+    if (result === 'challenge') {
       if (!this.settings().privacy.autoCloudflare || !source.autoCloudflare) {
         throw new AppError('cloudflare', `${source.name} is behind a Cloudflare check. Open it from Sources to verify, or enable automatic verification.`);
       }
-      await this.cloudflare.solve(source.id, source.name, ses, url);
-      res = await this.fetchOnce(ses, url, opts);
-      if (isCloudflareChallenge(res.status, res.headers, res.text)) {
+      await this.cloudflare.solve(source.id, source.name, ses, url, lifetime.signal);
+      res = await this.fetchOnce(ses, url, opts, lifetime.signal);
+      result = this.webParser.sourceResponse(res.status, res.headers, res.text);
+      if (result === 'challenge') {
         throw new AppError('cloudflare', `${source.name} still shows a Cloudflare check after verification.`);
       }
     }
-    if (res.status >= 400) throw new AppError(res.status === 404 ? 'not-found' : 'network', `${source.name} responded ${res.status}.`);
+    if (result !== 'ok') throw new AppError(result, `${source.name} responded ${res.status}.`);
     return res;
   }
 
   /** Only text metadata uses this path; player/media responses stay in Chromium. */
   private async responseText(response: Response): Promise<string> {
-    const limit = 8 * 1024 * 1024;
+    const limit = this.webParser.sourceBodyLimit();
     if (Number(response.headers.get('content-length')) > limit) {
       await response.body?.cancel().catch(() => undefined);
       throw new Error('Source response exceeds the allowed size.');
@@ -339,20 +408,24 @@ export class SessionManager implements SiteFetcher {
     }
   }
 
-  private async fetchOnce(ses: Session, url: string, opts: { accept?: string; timeoutMs?: number }): Promise<SiteResponse> {
+  private async fetchOnce(ses: Session, url: string, opts: SiteFetchOptions, lifetime: AbortSignal): Promise<SiteResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20000);
+    const signal = AbortSignal.any([controller.signal, lifetime]);
     try {
+      signal.throwIfAborted();
       const res = await ses.fetch(url, {
         headers: { Accept: opts.accept ?? 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8', 'User-Agent': browserUserAgent() },
-        signal: controller.signal,
+        signal,
         redirect: 'follow',
       });
       const headers: Record<string, string> = {};
       res.headers.forEach((value, key) => {
         headers[key] = value;
       });
-      return { status: res.status, url: res.url || url, text: await this.responseText(res), headers };
+      const text = await this.responseText(res);
+      signal.throwIfAborted();
+      return { status: res.status, url: res.url || url, text, headers };
     } catch (err) {
       throw new AppError('network', `Could not reach ${safeHost(url)}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -363,11 +436,7 @@ export class SessionManager implements SiteFetcher {
   async sessionInfo(sourceId: string): Promise<{ cookies: number; signedIn: boolean }> {
     const ses = this.ensure(this.registry.get(sourceId));
     const cookies = await ses.cookies.get({});
-    // Heuristic: an HTTP-only, long-lived cookie whose name looks like an auth token.
-    // Anonymous session cookies (PHPSESSID, ci_session…) and Cloudflare's do not count.
-    const authName = /(remember|auth|token|jwt|logged|login|user_?id|uid|sid_|account)/i;
-    const signedIn = cookies.some((c) => c.httpOnly && authName.test(c.name) && !/^(__cf|cf_)/.test(c.name) && (c.expirationDate ?? 0) * 1000 - Date.now() > 86400000);
-    return { cookies: cookies.length, signedIn };
+    return { cookies: cookies.length, signedIn: this.webParser.sourceSignedIn(cookies) };
   }
 
   async clear(sourceId: string) {

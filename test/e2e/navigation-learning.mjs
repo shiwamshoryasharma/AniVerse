@@ -14,8 +14,8 @@ const baseline=process.argv.includes('--baseline');
 const runtime=path.join(cache,baseline?'baseline-runtime.cjs':'runtime.cjs');
 mkdirSync(temporary,{recursive:true});
 if(!baseline||!existsSync(runtime)){
-  await build({stdin:{contents:"export {pageScript} from './electron/sitePage'; export {SiteNavigator} from './electron/siteNavigator'; export {Store} from './app/core/db/store'; export {SourceRegistry,WebSiteAdapter} from './app/core/sources/registry';",resolveDir:root},outfile:runtime,bundle:true,platform:'node',format:'cjs',external:['electron','node:sqlite'],logLevel:'warning'});
-  const files=['electron/siteNavigator.ts','electron/sitePage.ts','app/core/sources/registry.ts','app/core/db/store.ts'];
+  await build({stdin:{contents:"export {pageScript} from './electron/sitePage'; export {SiteNavigator} from './electron/siteNavigator'; export {Store} from './app/core/db/store'; export {SourceRegistry,WebSiteAdapter} from './app/core/sources/registry'; export {RustWebParser} from './app/core/sources/webParser';",resolveDir:root},outfile:runtime,bundle:true,platform:'node',format:'cjs',external:['electron','node:sqlite'],logLevel:'warning'});
+  const files=['electron/siteNavigator.ts','electron/sitePage.ts','app/core/sources/registry.ts','app/core/db/store.ts','app/core/sources/webParser.ts','native/web-parser/src/navigation.rs','dist/electron/web-parser.wasm'];
   writeFileSync(path.join(cache,baseline?'baseline-hashes.json':'hashes.json'),JSON.stringify(Object.fromEntries(files.map(file=>[file,createHash('sha256').update(readFileSync(path.join(root,file))).digest('hex')])),null,2)+'\n');
 }
 const child=spawn(createRequire(import.meta.url)('electron'),[path.join(root,'test/e2e/drivers/navigation-learning.cjs')],{

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { oauthDefine } from './oauthConfig.mjs';
 import { prepareSecurity } from './prepare-security.mjs';
+import { prepareWebParser } from './prepare-web-parser.mjs';
 import { prepareMediaRuntime } from './prepare-media.mjs';
 import { prepareMediaTransfer } from './prepare-media-transfer.mjs';
 import { prepareQuantumAudio, copyQuantumAudio } from './quantum-assets.mjs';
@@ -48,6 +49,7 @@ export const preloadOptions = {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   prepareSecurity();
+  prepareWebParser();
   await prepareMediaRuntime();
   await prepareMediaTransfer();
   if (process.platform === 'win32') await prepareQuantumAudio();

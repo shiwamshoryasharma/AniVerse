@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SITES_FILE, parseSitesConfig } from '../../app/core/config/sitesConfig';
-import { isCloudflareChallenge, isChallengeTitle } from '../../app/core/net/cloudflare';
+import { isChallengeTitle } from '../../app/core/net/cloudflare';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { cleanVideoTitle, episodeFromUrl, normalizeTitle, parseEpisodeNumber, seasonOf, titleScore, videoScore } from '../../app/core/sources/text';
 import { isEpisodeThread } from '../../app/core/comments';
 import { anilistToMarkdown, bbcodeToMarkdown, htmlToMarkdown } from '../../app/core/commentText';
@@ -85,14 +86,15 @@ describe('episode parsing and title matching', () => {
 });
 
 describe('cloudflare detection', () => {
+  const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
   it('detects the block page fixture', () => {
     const body = readFileSync(new URL('../fixtures/cloudflare-block.html', import.meta.url), 'utf8');
-    expect(isCloudflareChallenge(403, { Server: 'cloudflare', 'CF-RAY': 'x' }, body)).toBe(true);
+    expect(parser.sourceResponse(403, { Server: 'cloudflare', 'CF-RAY': 'x' }, body)).toBe('challenge');
   });
   it('detects cf-mitigated header and ignores normal pages', () => {
-    expect(isCloudflareChallenge(403, { 'cf-mitigated': 'challenge' }, '')).toBe(true);
-    expect(isCloudflareChallenge(200, { server: 'cloudflare' }, '<title>Just a moment...</title>')).toBe(false);
-    expect(isCloudflareChallenge(503, { server: 'nginx' }, '<title>Just a moment...</title>')).toBe(false);
+    expect(parser.sourceResponse(403, { 'cf-mitigated': 'challenge' }, '')).toBe('challenge');
+    expect(parser.sourceResponse(200, { server: 'cloudflare' }, '<title>Just a moment...</title>')).toBe('ok');
+    expect(parser.sourceResponse(503, { server: 'nginx' }, '<title>Just a moment...</title>')).toBe('network');
     expect(isChallengeTitle('Just a moment...')).toBe(true);
     expect(isChallengeTitle('Home - Anime')).toBe(false);
   });

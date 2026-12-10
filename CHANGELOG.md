@@ -2,6 +2,14 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.7.0 Windows · 2026-12-10
+
+- Use confirmed broadcast dates and recent airing intervals for episode forecasts.
+- Move AniList metadata mapping, title ranking, source document parsing and route planning into Rust.
+- Fix switching series from a focused source player and keep private source requests and verification in their own sessions.
+
+[Windows release notes](docs/releases/2.7.0.md)
+
 ## 2.6.0 Windows · 2026-12-10
 
 - Stream selected website playback and local video files to VLC on the same private IPv4 network.

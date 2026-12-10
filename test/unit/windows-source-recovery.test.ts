@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { RustPolicy } from '../../app/core/security/rustPolicy';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { SiteNavigator } from '../../electron/siteNavigator';
 import { SourceFallback } from '../../app/shared/sourceFallback';
 
@@ -27,7 +28,8 @@ it('ends a redirected cached episode without inspecting or saving the previous p
   const setSiteLink = vi.fn();
   const store = { getSiteLinks: () => ({ 2: 'https://old.test/watch/2' }), getPin: () => null,
     isPrivate: () => false, getKv: () => null, setSiteLink };
-  const navigator = new SiteNavigator(store as never, {} as never, '', vi.fn(), async () => null, () => false);
+  const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
+  const navigator = new SiteNavigator(store as never, {} as never, parser, '', vi.fn(), async () => null, () => false);
   const wc = {
     id: 1, isDestroyed: () => false, getURL: () => 'https://old.test/watch/1', getTitle: () => 'Episode 1',
     isLoading: () => false, setAudioMuted: vi.fn(), executeJavaScriptInIsolatedWorld: vi.fn(async () => null),

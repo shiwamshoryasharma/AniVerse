@@ -2,15 +2,17 @@ import {EventEmitter} from 'node:events';
 import {expect,it,vi} from 'vitest';
 vi.mock('electron',()=>({app:{userAgentFallback:'Chrome/150 Electron/44'},session:{},webContents:{},shell:{openExternal:vi.fn()}}));
 import {readFileSync} from 'node:fs';
+import {RustWebParser} from '../../app/core/sources/webParser';
 import {RustPolicy} from '../../app/core/security/rustPolicy';
 import {SessionManager} from '../../electron/sessions';
 import {DEFAULT_SETTINGS} from '../../app/core/settings';
+const webParser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 it('blocks same-site and cross-site popup windows without replacing the player, and guards HTTP redirects',()=>{
  let handler:(details:unknown)=>unknown=()=>null;
  const guest=Object.assign(new EventEmitter(),{id:1,setWindowOpenHandler:vi.fn(fn=>handler=fn),loadURL:vi.fn(),isDestroyed:()=>false});
  const countPopup=vi.fn();const source={id:'stream-test',name:'Fixture',host:'stream.test',url:'https://stream.test',kind:'web'};
  const registry={list:()=>[source]};const blocker={countPopup};
- const manager=new SessionManager(registry as never,blocker as never,{} as never,()=>DEFAULT_SETTINGS,vi.fn(),vi.fn(),new RustPolicy(readFileSync('dist/electron/security.wasm')));
+ const manager=new SessionManager(registry as never,blocker as never,{} as never,()=>DEFAULT_SETTINGS,vi.fn(),vi.fn(),new RustPolicy(readFileSync('dist/electron/security.wasm')),webParser);
  manager.manageGuest(guest as never,source as never);
  expect(handler({url:'https://stream.test/ad',disposition:'foreground-tab'})).toEqual({action:'deny'});
  expect(handler({url:'https://advert.test',disposition:'background-tab'})).toEqual({action:'deny'});
@@ -29,7 +31,7 @@ it('hands a configured main-frame redirect to its own session while still cancel
  const navigationBlocked=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
  const registry={list:()=>[source,target]};
  const manager=new SessionManager(registry as never,{countPopup:vi.fn()} as never,{} as never,()=>DEFAULT_SETTINGS,
-  notify,vi.fn(),new RustPolicy(readFileSync('dist/electron/security.wasm')),()=>false,navigationBlocked);
+  notify,vi.fn(),new RustPolicy(readFileSync('dist/electron/security.wasm')),webParser,()=>false,navigationBlocked);
  manager.manageGuest(guest as never,source as never);
  const event={preventDefault:vi.fn()};
  guest.emit('will-redirect',event,'https://new.test/watch/2',false,false);

@@ -13,6 +13,15 @@ export interface MediaTitle {
   userPreferred: string;
 }
 
+export interface AiringSlot {
+  episode: number;
+  airingAt: number;
+}
+
+export interface ForecastSlot extends AiringSlot {
+  exact: boolean;
+}
+
 export interface MediaCard {
   id: number;
   idMal: number | null;
@@ -29,7 +38,8 @@ export interface MediaCard {
   seasonYear: number | null;
   genres: string[];
   isAdult: boolean;
-  nextAiring: { episode: number; airingAt: number } | null;
+  nextAiring: AiringSlot | null;
+  airingForecast?: ForecastSlot[];
   startDate: FuzzyDate | null;
   description: string | null;
 }

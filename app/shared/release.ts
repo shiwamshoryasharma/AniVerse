@@ -41,11 +41,15 @@ export function span(seconds: number): string {
 /** When a title (or one of its episodes) can be watched, or null if it already can. */
 export function pendingRelease(m: MediaCard, episode = 1, now = Date.now() / 1000): PendingRelease | null {
   const next = m.nextAiring;
-  if (next && episode >= next.episode && next.airingAt > now) {
-    // Later episodes: assume the usual weekly slot.
-    const exact = episode === next.episode;
-    const at = next.airingAt + (episode - next.episode) * 7 * DAY;
-    const premiere = next.episode === 1;
+  const forecast = m.airingForecast?.find(slot => slot.episode === episode);
+  // Cards and older cached metadata can carry only the next broadcast.
+  const legacy = !m.airingForecast && next && episode >= next.episode && next.airingAt > now
+    ? { airingAt: next.airingAt + (episode - next.episode) * 7 * DAY, exact: episode === next.episode } : null;
+  const slot = forecast ?? legacy;
+  if (slot && slot.airingAt > now) {
+    const at = slot.airingAt;
+    const exact = slot.exact;
+    const premiere = next?.episode === 1 && next.airingAt > now;
     const short = at - now < 7 * DAY ? `in ${span(at - now)}` : dateShort(at);
     return {
       reason: premiere ? 'premiere' : 'episode',

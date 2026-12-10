@@ -12,7 +12,7 @@ app.setPath('userData',path.join(runDirectory,'profile'));
 app.setPath('sessionData',path.join(runDirectory,'profile'));
 app.disableHardwareAcceleration();
 app.on('window-all-closed',()=>{});
-const {SiteNavigator,Store,SourceRegistry,WebSiteAdapter}=require(process.env.ANIVERSE_NAV_RUNTIME);
+const {SiteNavigator,Store,SourceRegistry,WebSiteAdapter,RustWebParser}=require(process.env.ANIVERSE_NAV_RUNTIME);
 const host='navigation-learning.test',origin='https://'+host;
 const sourceId='navigation-fixture';
 const entries=[{id:sourceId,name:'Neutral source',url:origin+'/',host,kind:'web',line:1,youtube:null}];
@@ -51,15 +51,17 @@ function decorate(wc){
   }catch(error){if(run)run.operations.push({op,error:String(error),ms:Math.round(performance.now()-started)});throw error;}
  };
 }
+const parser = RustWebParser ? new RustWebParser(() => readFileSync(path.join(root,'dist/electron/web-parser.wasm'))) : undefined;
 function makeNavigator(){
- registry=new SourceRegistry(store,{async get(_source,url){fetches++;if(active)active.discoveryFetches++;return {url,text:fixture(url),status:200};}},[new WebSiteAdapter()]);registry.setEntries(entries);
- navigator=new SiteNavigator(store,registry,recipeFile,event=>{if(active)active.status.push({atMs:Math.round(performance.now()-active.started),message:event.message});},async wc=>wc.executeJavaScript('(()=>{const v=document.querySelector("video");return v?{paused:false,ended:false,currentTime:0,duration:120,video:{readyState:v.readyState}}:null})()'),()=>true);
+ registry=new SourceRegistry(store,{async get(_source,url){fetches++;if(active)active.discoveryFetches++;return {url,text:fixture(url),status:200};}},[new WebSiteAdapter()],parser);registry.setEntries(entries);
+ const args = [store, registry, ...(parser ? [parser] : []), recipeFile];
+ navigator=new SiteNavigator(...args,event=>{if(active)active.status.push({atMs:Math.round(performance.now()-active.started),message:event.message});},async wc=>wc.executeJavaScript('(()=>{const v=document.querySelector("video");return v?{paused:false,ended:false,currentTime:0,duration:120,video:{readyState:v.readyState}}:null})()'),()=>true);
 }
 async function makeWindow(partition){
  const ses=session.fromPartition(partition);
  ses.webRequest.onBeforeRequest((details,callback)=>{const allowed=details.url.startsWith(origin+'/')||details.url==='about:blank';if(!allowed)blockedRequests.push(details.url);callback({cancel:!allowed});});
  if(!await ses.protocol.isProtocolHandled('https'))await ses.protocol.handle('https',request=>{if(active)active.loads.push(new URL(request.url).pathname);return new Response(fixture(request.url),{headers:{'Content-Type':'text/html; charset=utf-8'}});});
- const window=new BrowserWindow({show:false,width:1200,height:800,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false}});window.webContents.on('console-message',event=>{if(event.level==='error')console.log('[PAGE] '+event.message);});decorate(window.webContents);return window;
+ const window=new BrowserWindow({show:false,width:1200,height:800,webPreferences:{session:ses,sandbox:true,contextIsolation:true,nodeIntegration:false}});window.webContents.on('console-message',event=>{if(event.level==='error')console.log('[PAGE] '+event.message);});decorate(window.webContents);if(parser)navigator.attach(window.webContents);return window;
 }
 async function open(name,index,episode=1,{privateSource=false}={}){
  const [slug,title]=catalogue[index];const source={...registry.get(sourceId),...(privateSource?{partition:'navigation-private-session'}:{})};
@@ -99,6 +101,7 @@ app.whenReady().then(async()=>{
   store=new Store(dbFile);makeNavigator();win=await makeWindow('persist:navigation-normal-'+Date.now());
   const cold=await open('cold first series',0);
   const warm=await open('different series same source',1);efficient('A different series on the same source',warm,cold);
+  if(parser) check('Dynamic search leaves the focused player and restarts at the configured home',warm.loads[0]==='/'&&warm.operations.some(row=>row.op==='releasePlayer'),{loads:warm.loads,focusReleased:warm.operations.some(row=>row.op==='releasePlayer')});
   const next=await open('next episode',1,2);
   check('The next episode uses the existing title episode pattern',next.result.via==='derived'&&next.loads.length===1&&next.failedEpisodePolls===0,{via:next.result.via,loads:next.loads,failedEpisodePolls:next.failedEpisodePolls});
   win.destroy();store.close();store=new Store(dbFile);makeNavigator();win=await makeWindow('persist:navigation-reopened-'+Date.now());
@@ -126,7 +129,7 @@ app.whenReady().then(async()=>{
  finally{
   if(win&&!win.isDestroyed())win.destroy();if(store)store.close();
   const passed=!errors.length&&checks.every(row=>row.passed);
-  const report={passed,mode:baseline?'baseline':'current',probeCondition:'Controlled already-playing ProbeResult; the real inert source video is retained and focused. Media decoding is not exercised.',scope:'Real SiteNavigator, Store and SourceRegistry bundled from source; actual isolated-world pageScript; hidden Electron; controlled neutral protocol fixtures; original source player DOM retained. No live sites or media extraction. Focus attach event handlers excluded to keep explicit openEpisode timings comparable.',sourceHashes:JSON.parse(readFileSync(path.join(cache,baseline?'baseline-hashes.json':'hashes.json'),'utf8')),runDirectory,fetches,checks,runs,errors,blockedRequests};
+  const report={passed,mode:baseline?'baseline':'current',probeCondition:'Controlled already-playing ProbeResult; the real inert source video is retained and focused. Media decoding is not exercised.',scope:'Real SiteNavigator, Store and SourceRegistry bundled from source; actual isolated-world pageScript; hidden Electron; controlled neutral protocol fixtures; original source player DOM retained. No live sites or media extraction. The current Rust run includes the production focus-attachment handlers.',sourceHashes:JSON.parse(readFileSync(path.join(cache,baseline?'baseline-hashes.json':'hashes.json'),'utf8')),runDirectory,fetches,checks,runs,errors,blockedRequests};
   const filename=path.join(artifacts,'navigation-learning'+(baseline?'-before':'')+'.json');writeFileSync(filename,JSON.stringify(report,null,2)+'\n');console.log('[REPORT] '+filename);app.exit(passed?0:1);
  }
 });

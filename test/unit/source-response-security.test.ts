@@ -1,11 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => ({ fromPartition: vi.fn() }));
 vi.mock('electron', () => ({ app: { userAgentFallback: 'Chrome/150 Electron/44 AniVerse/2' }, session: electronMock, webContents: {}, shell: {} }));
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { DEFAULT_SETTINGS } from '../../app/core/settings';
 import { SessionManager } from '../../electron/sessions';
 
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 const LIMIT = 8 * 1024 * 1024;
 const CHUNK = 1024 * 1024;
 const SOURCE_URL = 'https://source.test/catalogue';
@@ -22,7 +25,7 @@ function fixture(responses: Response[], kind: 'web' | 'youtube' = 'web') {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.privacy.autoCloudflare = true;
   const solve = vi.fn(async () => undefined);
-  const manager = new SessionManager({ get: () => source } as never, { attach: vi.fn() } as never, { solve } as never, () => settings, vi.fn(), vi.fn(), { decide: () => ({ allowed: true }) } as never);
+  const manager = new SessionManager({ get: () => source } as never, { attach: vi.fn() } as never, { solve } as never, () => settings, vi.fn(), vi.fn(), { decide: () => ({ allowed: true }) } as never, parser);
   return { manager, fetch, solve };
 }
 

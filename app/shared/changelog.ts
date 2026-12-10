@@ -5,6 +5,14 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.7.0',date:'2026-12-10',title:'More accurate episode dates and source navigation',
+   summary:'Use confirmed broadcast times when available and improve source switching, metadata and search.',
+   items:[
+    {kind:'improved',icon:'history',title:'Episode air dates',description:'Confirmed AniList broadcast times take priority. Later episode estimates use the observed release interval when there is enough schedule history.'},
+    {kind:'improved',icon:'sparkles',title:'Native metadata and search',description:'Rust maps AniList metadata and ranks results using exact, partial and typo-tolerant title matches, including alternate title scripts.'},
+    {kind:'fixed',icon:'fix',title:'Switch series while watching',description:'AniVerse restores the source search controls before switching series and focuses the requested episode when it opens.'},
+    {kind:'fixed',icon:'shield',title:'Keep private source work with its session',description:'Private source requests and verification stay in their own sessions and end when those sessions are cleared.'},
+   ]},
   {version:'2.6.0',date:'2026-12-10',title:'VLC streaming, seasonal themes and better recommendations',
    summary:'Share a video with VLC on your network, choose a seasonal theme and get more relevant search suggestions.',
    items:[

@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import {expect,it} from 'vitest';
 import {broaderSearch,discoveryScore} from '../../app/core/metadata/search';
-import {searchQueries} from '../../electron/siteNavigator';
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 import type { MediaCard } from '../../app/shared/types';
 import { rankSuggestions } from '../../frontend/src/lib/searchDiscovery';
 
@@ -24,12 +26,17 @@ it('ranks exact, partial and typo discovery matches while accepting native/romaj
  expect(discoveryScore('カウボーイ',['Cowboy Bebop','カウボーイビバップ'])).toBe(1.5);
  expect(discoveryScore('sousou',['Frieren: Beyond Journey’s End','Sousou no Frieren'])).toBeGreaterThan(0.9);
  expect(discoveryScore('bebop',['Unrelated Series'])).toBe(0);
+ const aliased = [['Cowboy Adventure'], ['カウボーイビバップ'], ['Cowboy Bebop'], ['Cowboy Bebop']];
+ const result = parser.metadataSearch('Cowboy Beebop', aliased);
+ expect(result.scores).toEqual(aliased.map(aliases => discoveryScore('Cowboy Beebop', aliases)));
+ expect(result.order.slice(0, 2)).toEqual([2, 3]);
+ expect(parser.metadataSearch('カウボーイ', aliased).order[0]).toBe(1);
 });
 it('limits broadening to a meaningful query word and retains Japanese search variants',()=>{
  expect(broaderSearch('Cowboy beebop')).toBe('cowboy');
  expect(broaderSearch('カウボーイビバップ')).toBeNull();
- expect(searchQueries(['English Series','Romaji Series','日本語タイトル','Alternate Name'])).toContain('日本語タイトル');
- expect(searchQueries(Array.from({length:20},(_,i)=>'Title '+i)).length).toBeLessThanOrEqual(6);
+ expect(parser.searchQueries(['English Series','Romaji Series','日本語タイトル','Alternate Name'])).toContain('日本語タイトル');
+ expect(parser.searchQueries(Array.from({length:20},(_,i)=>'Title '+i)).length).toBeLessThanOrEqual(6);
 });
 
 it('merges broader catalogue results instead of depending on a single source or exact spelling',async()=>{
@@ -42,7 +49,7 @@ it('merges broader catalogue results instead of depending on a single source or 
  const queries:string[]=[];
  const store=new Store(':memory:');
  try{
-  const client=new AniListClient(async(_url,init)=>{const q=JSON.parse(String(init?.body)).variables.search;queries.push(q);return new Response(JSON.stringify({data:{Page:{media:q==='cowboy'?[nearby,cowboy,excluded]:[]}}}));},store,{showAdult:()=>false,token:()=>null});
+  const client=new AniListClient(async(_url,init)=>{const q=JSON.parse(String(init?.body)).variables.search;queries.push(q);return new Response(JSON.stringify({data:{Page:{media:q==='cowboy'?[nearby,cowboy,excluded]:[]}}}));},store,{showAdult:()=>false,token:()=>null},parser);
   const results=await client.search('cowboy beebop');
   expect(queries).toEqual(['cowboy beebop','cowboy']);expect(results.map(r=>r.id)).toEqual([1,2]);
  }finally{store.close();}

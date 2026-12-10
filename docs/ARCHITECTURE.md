@@ -27,7 +27,7 @@
 │                     overrides, accounts (encrypted), sync queue, http cache        │
 │ metadata/anilist    GraphQL client (token bucket, cache, stale fallback)          │
 │ sources/registry    SourceInfo from config + overrides; dispatch to adapters      │
-│ sources/web         search discovery (OpenSearch, GET form, SearchAction)         │
+│ sources/webParser   Rust WASM for source discovery and YouTube page/feed metadata  │
 │ sources/youtube     channel → episodes (Data API or RSS) → official embed         │
 │ comments            AniList threads (read/post), MAL topics, YouTube comments      │
 │ sync/*              AniList & MAL providers, local-first queue with backoff        │
@@ -43,12 +43,26 @@
 
 To add a kind, implement the interface, register it in `electron/main.ts`, and extend `SourceKind` plus the URL classification in `sitesConfig.ts`.
 
+## Metadata, search and broadcast timing
+
+On Windows, the Rust web module maps AniList cards and details, scores and ranks normalized search aliases, and estimates episode dates. AniList requests still use the existing rate limiter and SQLite cache. A bounded supplemental schedule query supplies confirmed slots and recent broadcast intervals for airing titles. Missing schedule data uses the next broadcast and the weekly fallback. The renderer formats dates and retains the release fallback for older cards. The Android WebView renderer continues to use its existing portable metadata implementation.
+
+## Source document parsing
+
+The source registry and YouTube adapter pass bounded HTML and XML responses to the import-free Rust module in `native/web-parser`. It tokenizes HTML and reads OpenSearch/Atom XML, returning search templates or channel/video metadata. Each fetch remains in the existing source session. Static discovery keeps its OpenSearch, GET form and SearchAction precedence. Sources that render their search UI dynamically use the site navigator.
+
+## Source fetching and sessions
+
+The Rust web module selects source partitions, provides the metadata response size limit, classifies fetch outcomes and estimates whether a source is signed in. Chromium sends the request from its owning session and retains its normal login and clearance cookies. The Rust sign-in estimate receives cookie names, HTTP-only flags and expiration times. The UI receives only the cookie count and the estimate.
+
+Persistent website partition names and the shared YouTube partition stay compatible with existing profiles. Incognito and private titles use issued memory-only partitions. A private-title YouTube metadata lookup uses a scoped lease when incognito is off. Verification jobs are keyed by source and Chromium session. Releasing a private lease revokes access and cancels its fetches and verification before clearing browser storage and cache.
+
 ## Site navigator (website sources)
 
-`electron/siteNavigator.ts` drives a source webview from the main process using scripts run in an isolated JS world (`electron/sitePage.ts`):
+The Rust module in `native/web-parser` builds search queries, reads catalogue and episode routes, and chooses current, cached or derived episode links. Electron's `siteNavigator.ts` owns the browser and session, applying these decisions through isolated DOM scripts in `sitePage.ts`:
 
 1. Learned page for the episode (`site_links` table) → load it; or derive it from a sibling episode URL (`?ep=N`, `/ep-N`, `-episode-N`, `/watch/<id>/N`).
-2. Otherwise find the series: pinned/learned title page, or the site's search — recipe/discovered URL, else the site's own search box (button → modal → type → Enter), learning the resulting search URL. Candidates are scored against all titles with season awareness; the landed page's heading is verified.
+2. Otherwise release player focus and find the series from a pinned/learned title page, a recipe/discovered URL, or the site's own search box (button → modal → type → Enter). Dynamic search from a focused player restarts at the configured source home in the same session. Candidates are scored against all titles with season awareness; the landed page's heading is verified.
 3. Find episode N on the title page (data attributes, URL patterns, "EP N" badges) or its "Watch now" page, then open it.
 4. Re-apply the remembered SUB/DUB + server preference, isolate the player (focus CSS), unmute, and click the player once if nothing is playing.
 

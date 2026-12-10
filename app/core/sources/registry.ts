@@ -4,7 +4,8 @@ import type { Store } from '../db/store';
 import { AppError, nowSec } from '../util';
 import { recipeFor, type RecipeBook } from './recipes';
 import type { SiteFetcher, SourceAdapter } from './types';
-import { buildSearchUrl, discoverFromHtml, findOpenSearchHref, isValidTemplate, parseOpenSearch, type SearchDiscovery } from './web';
+import { buildSearchUrl, isValidTemplate, type SearchDiscovery } from './web';
+import type { RustWebParser } from './webParser';
 
 interface StoredDiscovery {
   template: string;
@@ -47,6 +48,7 @@ export class SourceRegistry {
     private store: Store,
     private fetcher: SiteFetcher,
     adapters: SourceAdapter[],
+    private parser: Pick<RustWebParser, 'discover' | 'openSearch'>,
     private recipes: () => RecipeBook = () => ({}),
   ) {
     for (const adapter of adapters) this.adapters.set(adapter.kind, adapter);
@@ -110,26 +112,26 @@ export class SourceRegistry {
 
     const page = await this.fetcher.get(id, source.url);
     let found: SearchDiscovery | null = null;
-    const osHref = findOpenSearchHref(page.text, page.url);
+    const { openSearch: osHref, fallback } = this.parser.discover(page.text, page.url);
     if (osHref) {
       try {
         const xml = await this.fetcher.get(id, osHref, { accept: 'application/opensearchdescription+xml' });
-        const template = parseOpenSearch(xml.text);
+        const template = this.parser.openSearch(xml.text);
         if (template && isValidTemplate(template)) found = { template, via: 'opensearch' };
       } catch {
         // fall through to HTML strategies
       }
     }
-    found ??= discoverFromHtml(page.text, page.url);
+    found ??= fallback;
     this.store.setKv(`discovery:${id}`, found ? { ...found, at: nowSec() } : { template: '', via: 'form', at: nowSec() });
     return this.get(id);
   }
 
-  async match(id: string, media: MediaRef): Promise<SourceMatch> {
+  async match(id: string, media: MediaRef, partition?: string): Promise<SourceMatch> {
     const source = this.get(id);
     if (!source.enabled) throw new AppError('invalid-input', `${source.name} is disabled in Settings → Sources.`);
     const adapter = this.adapter(source.kind);
-    let current = source;
+    let current = partition ? { ...source, partition } : source;
     if (source.kind === 'web' && !source.searchTemplate && !this.store.isPrivate(media.id)) {
       current = await this.discover(id).catch(() => source);
     }

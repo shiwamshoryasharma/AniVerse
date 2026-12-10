@@ -19,7 +19,7 @@ function wordScore(a:string,b:string):number {
   return distance<=Math.max(1,Math.floor(Math.max(a.length,b.length)*0.2))?1-distance/Math.max(a.length,b.length):0;
 }
 /** Broad discovery ranking. Playback separately verifies title, season and episode. */
-export function discoveryScore(query:string,aliases:(string|null|undefined)[]):number {
+export function discoveryScore(query:string,aliases:readonly (string|null|undefined)[]):number {
   const q=normalizeTitle(query);
   if(!q)return 0;
   const words=q.split(' ');

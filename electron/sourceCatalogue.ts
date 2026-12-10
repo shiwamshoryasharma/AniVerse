@@ -2,7 +2,6 @@ import {BrowserWindow} from 'electron';
 import type {SourceInfo,SourceCataloguePage,SourceCatalogueRequest} from '../app/shared/types';
 import {catalogueMatches} from '../app/shared/audioAvailability';
 import {buildSearchUrl} from '../app/core/sources/web';
-import {discoveryScore} from '../app/core/metadata/search';
 import type {AniListClient} from '../app/core/metadata/anilist';
 import type {RustPolicy} from '../app/core/security/rustPolicy';
 import {AppError,sleep} from '../app/core/util';
@@ -92,7 +91,8 @@ export class SourceCatalogue {
   if(!alive())throw new AppError('network','Catalogue request cancelled.');
   const category=snapshot.active==='dub'||snapshot.active==='sub'?snapshot.active:'all';
   if(!snapshot.canFilter&&!snapshot.items.some(item=>item.sub!==null||item.dub!==null))throw new AppError('not-found','This source does not expose readable SUB/DUB catalogue badges. Try another source.');
-  const eligible=snapshot.items.filter(item=>catalogueMatches(item,request.audio,category)&&(!search||source.searchTemplate||discoveryScore(search,[item.title])>=.55));
+  const scores=search&&!source.searchTemplate?this.anilist.scoreSearch(search,snapshot.items.map(item=>[item.title])):null;
+  const eligible=snapshot.items.filter((item,index)=>catalogueMatches(item,request.audio,category)&&(!scores||scores[index]>=.55));
   let metadataError=false;
   const media=await this.anilist.catalogueCards(eligible.flatMap(item=>item.anilistId?[item.anilistId]:[]),request.query).catch(()=>{metadataError=true;return [];});
   if(!alive())throw new AppError('network','Catalogue request cancelled.');
@@ -101,7 +101,7 @@ export class SourceCatalogue {
    const match=media.find(card=>card.id===item.anilistId);
    if(item.anilistId&&!match&&!metadataError)return [];
    if(!match&&metadataFilters)return [];
-   const checked=match&&discoveryScore(item.title,[match.title.english,match.title.romaji,match.title.native,match.title.userPreferred])>=.75?match:null;
+   const checked=match&&this.anilist.scoreSearch(item.title,[[match.title.english,match.title.romaji,match.title.native,match.title.userPreferred]])[0]>=.75?match:null;
    return [{title:item.title,url:item.url,cover:checked?.cover||(item.image?this.artwork.grant(context.window.webContents,item.image):null),sub:item.sub,dub:item.dub,total:item.total,media:checked}];
   });
   if(request.query?.sort==='SCORE_DESC')items.sort((a,b)=>(b.media?.score??0)-(a.media?.score??0));

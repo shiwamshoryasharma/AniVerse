@@ -4,7 +4,8 @@ import type { Store } from '../app/core/db/store';
 import { isChallengeTitle } from '../app/core/net/cloudflare';
 import { parseRecipes, recipeFor, type RecipeBook, type SiteRecipe } from '../app/core/sources/recipes';
 import type { SourceRegistry } from '../app/core/sources/registry';
-import { episodeFromUrl, isSourceCatalogueUrl, seriesMarkers } from '../app/core/sources/text';
+import { seriesMarkers } from '../app/core/sources/text';
+import type { RustWebParser } from '../app/core/sources/webParser';
 import { buildSearchUrl, siteDomain } from '../app/core/sources/web';
 import { sleep } from '../app/core/util';
 import { desktopAudioOptions } from './desktopSiteAudio';
@@ -25,97 +26,6 @@ const PENDING_FOCUS_CSS =
   'html[data-aniverse-player-only]:not([data-aniverse-inspect-audio]):has(body :not([data-aniverse-chain]) > [data-aniverse-player])::after' +
   '{content:"" !important;position:fixed !important;inset:0 !important;display:block !important;background:#000 !important;z-index:2147483647 !important}';
 const EMPTY_OPTIONS: SiteOptions = { types: [], servers: [] };
-
-/** Removes episode markers so pages of the same title compare equal. */
-export function titleKey(url: string): string {
-  try {
-    const u = new URL(url);
-    for (const k of ['ep', 'episode', 'e', 'lang', 'server']) u.searchParams.delete(k);
-    const path = u.pathname
-      .replace(/\/(?:episode|ep)[-_]?\d{1,4}\/?$/i, '')
-      .replace(/[-_](?:episode|ep)[-_]?\d{1,4}\/?$/i, '')
-      .replace(/(\/watch\/[^/]+)\/\d{1,4}\/?$/i, '$1')
-      .replace(/\/+$/, '');
-    return `${u.host.replace(/^www\./, '')}${path}?${u.searchParams.toString()}`;
-  } catch {
-    return url;
-  }
-}
-
-/** Builds episode N's URL from a known episode URL that carries its number. */
-export function deriveEpisodeUrl(known: Record<number, string>, n: number): string | null {
-  for (const [key, url] of Object.entries(known)) {
-    const m = Number(key);
-    if (!m || m === n) continue;
-    try {
-      const u = new URL(url);
-      if (episodeFromUrl(url) !== m) continue;
-      for (const k of ['ep', 'episode', 'e']) {
-        if (u.searchParams.get(k) === String(m)) {
-          u.searchParams.set(k, String(n));
-          return u.toString();
-        }
-      }
-      const path = u.pathname.replace(new RegExp(`((?:episode|ep)[-_/]?)0*${m}(?=/|$|-|\\.)`, 'i'), `$1${n}`);
-      if (path !== u.pathname) {
-        u.pathname = path;
-        return u.toString();
-      }
-      const watch = u.pathname.replace(new RegExp(`(/watch/[^/]+/)0*${m}(/?)$`, 'i'), `$1${n}$2`);
-      if (watch !== u.pathname) {
-        u.pathname = watch;
-        return u.toString();
-      }
-    } catch {
-      // ignore malformed entries
-    }
-  }
-  return null;
-}
-
-/**
- * Search terms that site search boxes match reliably: punctuation stripped
- * (curly apostrophes break many sites), then the short head of the title
- * ("Frieren" for "Frieren: Beyond Journey’s End"), then the romaji title.
- * Results are still matched against the full titles.
- */
-export function searchQueries(titles: string[]): string[] {
-  const clean = (t: string) =>
-    t
-      .replace(/[’'`´]/g, '')
-      .replace(/[“”"!?.,;:()[\]{}~|/\\-]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const out: string[] = [];
-  const add = (q: string) => {
-    if (q.length >= 3 && !out.some((x) => x.toLowerCase() === q.toLowerCase())) out.push(q);
-  };
-  if (titles[0]) {
-    const lead = titles[0];
-    add(clean(lead));
-    const markers = seriesMarkers(lead);
-    if (markers.season !== null) {
-      add(markers.title.replace(/[’´]/g, "'").trim());
-      add(clean(markers.title));
-    }
-  }
-  for (const title of titles.slice(1,5)) add(clean(title));
-  const head = titles[0]?.split(/\s*[:–—]\s*|\s+-\s+/)[0] ?? '';
-  if (head.length >= 4) add(clean(head));
-  return out.slice(0, 6);
-}
-
-/** Path segment that identifies the title on the site (`/anime/<slug>` → slug). */
-function slugOf(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    const parts = new URL(url).pathname.split('/').filter(Boolean);
-    const seg = parts.find((p, i) => i > 0 && !/^(?:ep|episode)[-_]?\d+$/i.test(p) && !/^\d+$/.test(p)) ?? parts[0];
-    return seg && seg.length >= 4 ? seg : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Groups raw page options for the renderer (servers of the active audio type first). */
 export function toSiteOptions(raw: RawSiteOption[] | null): SiteOptions {
@@ -172,6 +82,7 @@ export class SiteNavigator {
   constructor(
     private store: Store,
     private registry: SourceRegistry,
+    private webParser: Pick<RustWebParser, 'sourceRoute' | 'navigationPlan' | 'searchQueries'>,
     private recipesFile: string,
     private emit: (e: SiteStatusEvent) => void,
     private probe: (wc: WebContents) => Promise<ProbeResult | null>,
@@ -215,10 +126,19 @@ export class SiteNavigator {
 
   /** Applies app scrollbars and re-applies focus mode after every page load. */
   attach(wc: WebContents) {
+    const restoreFocus = () => {
+      if (!this.focusWanted.get(wc.id)) return;
+      const generation = this.focusGen.get(wc.id);
+      setTimeout(() => {
+        if (!wc.isDestroyed() && this.focusWanted.get(wc.id) && this.focusGen.get(wc.id) === generation) {
+          void this.focus(wc, true, null);
+        }
+      }, 1200);
+    };
     const restyle = () => {
       if (wc.isDestroyed()) return;
       void wc.insertCSS(SCROLLBAR_CSS).catch(() => undefined);
-      if (this.focusWanted.get(wc.id)) setTimeout(() => void this.focus(wc, true, null), 1200);
+      restoreFocus();
     };
     wc.on('did-start-navigation', details => {
       if (!details.isMainFrame) return;
@@ -232,7 +152,7 @@ export class SiteNavigator {
     wc.on('did-frame-finish-load',(_event,isMainFrame)=>{if(!isMainFrame&&this.focusWanted.get(wc.id))void this.focusChildren(wc,true);});
     wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
       if (isMainFrame) this.pageGeneration.set(wc.id, (this.pageGeneration.get(wc.id) ?? 0) + 1);
-      if (isMainFrame && this.focusWanted.get(wc.id)) setTimeout(() => void this.focus(wc, true, null), 1200);
+      if (isMainFrame) restoreFocus();
     });
     wc.once('destroyed', () => {
       this.jobs.delete(wc.id);
@@ -333,7 +253,7 @@ export class SiteNavigator {
     const N = req.episode;
     const season = req.titles.map(title => seriesMarkers(title).season).find(value => value !== null) ?? 1;
     const titleCheck = () => this.page<{ score: number; checked: number; conflict?: boolean }>(wc, { op: 'titleCheck', titles: req.titles, season });
-    const wrongPage = async () => isSourceCatalogueUrl(wc.getURL()) || !!(await titleCheck())?.conflict;
+    const wrongPage = async () => this.webParser.sourceRoute(wc.getURL()).catalogue || !!(await titleCheck())?.conflict;
     const recipe = recipeFor(this.book(), source.host);
     const cache = recipe?.cacheLinks !== false;
     const method = this.navigationMethod(source, req.mediaId, recipe);
@@ -341,9 +261,10 @@ export class SiteNavigator {
     const pinned = this.store.getPin(source.id, req.mediaId);
     let titlePage: string | null = pinned ?? links[0] ?? null;
     const episodeCards=new Map<number,SiteEpisodeCard>();
+    let slug = titlePage ? this.webParser.sourceRoute(titlePage).slug : null;
     const readCards=async()=>{
       if(!alive())return;
-      const cards=await this.page<SiteEpisodeCard[]>(wc,{op:'episodeCards',slug:slugOf(titlePage)});
+      const cards=await this.page<SiteEpisodeCard[]>(wc,{op:'episodeCards',slug:slug});
       if (!alive()) return;
       for(const card of cards??[]){
         const prior=episodeCards.get(card.episode);
@@ -375,8 +296,8 @@ export class SiteNavigator {
         if (!alive()) return fail(null, via);
         const resolvedUrl = wc.getURL();
         this.episodeContexts.set(wc.id, {
-          sourceId: source.id, mediaId: req.mediaId, episode: N, slug: slugOf(titlePage),
-          pageKey: titleKey(resolvedUrl), url: resolvedUrl, generation: this.pageGeneration.get(wc.id) ?? 0, job: token,
+          sourceId: source.id, mediaId: req.mediaId, episode: N, slug,
+          pageKey: this.webParser.sourceRoute(resolvedUrl).key, url: resolvedUrl, generation: this.pageGeneration.get(wc.id) ?? 0, job: token,
         });
         if (req.focus ?? true) focused = await this.focus(wc, true, recipe);
         if (alive()) wc.setAudioMuted(false);
@@ -406,57 +327,57 @@ export class SiteNavigator {
 
     this.redirects.set(wc, redirect);
     try {
-      const current = wc.getURL();
-      const known = Object.entries(links)
-        .filter(([k]) => Number(k) > 0)
-        .map(([, u]) => u);
+      const plan = this.webParser.navigationPlan(wc.getURL(), links, N);
 
       // 0. The site already shows this episode.
-      if (req.adopt || (links[N] && links[N] === current)) return await finish(true, 'current', null);
-      if (episodeFromUrl(current) === N && known.some((u) => titleKey(u) === titleKey(current))) return await finish(true, 'current', null);
+      if (req.adopt || plan.current) return await finish(true, 'current', null);
 
       // 1. Learned episode page, or one derived from a sibling episode's URL pattern.
-      if (links[N]) {
+      if (plan.cached) {
         status(`Loading episode ${N}…`);
-        await this.load(wc, links[N], alive, status);
+        await this.load(wc, plan.cached, alive, status);
         if (!alive()) return fail(null);
         if (!await wrongPage()) return await finish(true, 'cache', null);
         if (cache) this.store.clearSiteLinks(source.id, req.mediaId);
         titlePage = pinned ?? null;
+        slug = titlePage ? this.webParser.sourceRoute(titlePage).slug : null;
       }
-      const derived = links[N] ? null : deriveEpisodeUrl(links, N);
-      if (derived) {
+      if (plan.derived) {
         status(`Loading episode ${N}…`);
-        await this.load(wc, derived, alive, status);
-        if (episodeFromUrl(wc.getURL()) === N) return await finish(true, 'derived', null);
+        await this.load(wc, plan.derived, alive, status);
+        if (this.webParser.sourceRoute(wc.getURL()).episode === N) return await finish(true, 'derived', null);
       }
 
-      // 2. Title page: pinned/learned, or found through the site's search.
+      // 2. Restore source controls before using the browser to find a title or its episodes.
+      const wasFocused = this.focusWanted.get(wc.id) ?? false;
+      if (wasFocused) await this.focus(wc, false, recipe);
+      if (!alive()) return fail(null);
       if (titlePage) {
         status('Opening the series…');
         await this.load(wc, titlePage, alive, status);
       } else {
-        titlePage = await this.searchTitle(wc, source, recipe, req, alive, status, method);
+        titlePage = await this.searchTitle(wc, source, recipe, req, alive, status, method, wasFocused);
         if (!alive()) return fail(null);
         if (!titlePage) return fail(`Couldn’t find this title on ${source.name}.`, null, 'not-found');
       }
 
+      slug = this.webParser.sourceRoute(titlePage).slug;
       await readCards();
       // 3. Title links that already point at an episode (`/watch/<id>/1`): derive N directly.
       const here = wc.getURL();
-      const hereEp = episodeFromUrl(here);
+      const hereEp = this.webParser.sourceRoute(here).episode;
       if (hereEp !== null) {
         if (hereEp === N) return await finish(true, 'search', null);
-        const direct = deriveEpisodeUrl({ [hereEp]: here }, N);
+        const direct = this.webParser.navigationPlan(here, { [hereEp]: here }, N).derived;
         if (direct) {
           status(`Loading episode ${N}…`);
           await this.load(wc, direct, alive, status);
-          if (episodeFromUrl(wc.getURL()) === N) return await finish(true, 'derived', null);
+          if (this.webParser.sourceRoute(wc.getURL()).episode === N) return await finish(true, 'derived', null);
         }
       }
 
       // 4. Episode N on the title page (or its watch page).
-      const found = await this.openEpisodeOnPage(wc, recipe, N, slugOf(titlePage), alive, status, method);
+      const found = await this.openEpisodeOnPage(wc, recipe, N, slug, alive, status, method);
       if (!alive()) return fail(null);
       if (!found) return fail(`Opened the series on ${source.name}, but couldn’t find episode ${N}.`, 'title', 'not-found');
       return await finish(true, 'search', null);
@@ -489,7 +410,7 @@ export class SiteNavigator {
   /** A bounded follow-up read for SPA episode lists that hydrate after cached navigation. */
   async episodeCards(wc:WebContents):Promise<SiteEpisodeCard[]> {
     const context=this.episodeContexts.get(wc.id);
-    if(!context||wc.isDestroyed()||context.pageKey!==titleKey(wc.getURL()))return [];
+    if(!context||wc.isDestroyed()||context.pageKey!==this.webParser.sourceRoute(wc.getURL()).key)return [];
     const raw=await this.page<SiteEpisodeCard[]>(wc,{op:'episodeCards',slug:context.slug});
     if(this.episodeContexts.get(wc.id)!==context||wc.isDestroyed())return [];
     const cards=(raw??[]).map(card=>({...card,thumbnail:card.thumbnail?this.artwork?.(wc,card.thumbnail)??null:null}));
@@ -497,13 +418,17 @@ export class SiteNavigator {
     return cards;
   }
 
-  private async searchTitle(wc: WebContents, source: SourceInfo, recipe: SiteRecipe | null, req: OpenEpisodeRequest, alive: () => boolean, status: (m: string | null) => void, method: NavigationMethod | null): Promise<string | null> {
+  private async searchTitle(wc: WebContents, source: SourceInfo, recipe: SiteRecipe | null, req: OpenEpisodeRequest, alive: () => boolean, status: (m: string | null) => void, method: NavigationMethod | null, startAtHome: boolean): Promise<string | null> {
     const season = req.titles.map(title => seriesMarkers(title).season).find(value => value !== null) ?? 1;
     const titleSelector = recipeSelector(recipe, 'titleLink');
     // Make sure discovery (OpenSearch / GET form / SearchAction) has had a chance first.
     if (!this.registry.get(source.id).searchTemplate && !this.store.isPrivate(req.mediaId)) await this.registry.discover(source.id).catch(() => null);
 
-    for (const query of searchQueries(req.titles)) {
+    // A watch page can omit the search entry point entirely. Restart dynamic search at the configured source.
+    if (startAtHome && !this.registry.get(source.id).searchTemplate && wc.getURL() !== source.url) {
+      await this.load(wc, source.url, alive, status);
+    }
+    for (const query of this.webParser.searchQueries(req.titles)) {
       if (!alive()) return null;
       status('Searching for the series…');
       const template = this.registry.get(source.id).searchTemplate;
@@ -536,7 +461,7 @@ export class SiteNavigator {
         }
         if (!alive()) return null;
         const check = await this.page<{ score: number; checked: number; conflict?: boolean }>(wc, { op: 'titleCheck', titles: req.titles, season });
-        if (!isSourceCatalogueUrl(wc.getURL()) && !check?.conflict && (!check || check.checked === 0 || check.score >= 0.6)) {
+        if (!this.webParser.sourceRoute(wc.getURL()).catalogue && !check?.conflict && (!check || check.checked === 0 || check.score >= 0.6)) {
           if (method && hit.selector) method.titleLink = hit.selector;
           return wc.getURL();
         }
@@ -615,7 +540,7 @@ export class SiteNavigator {
       const watch = await this.page<PickResult>(wc, { op: 'watchLink', slug, selector: recipeSelector(recipe, 'watchLink') ?? method.watchLink });
       if (watch?.href) {
         await this.load(wc, watch.href, alive, status);
-        if (episodeFromUrl(wc.getURL()) === n) return true;
+        if (this.webParser.sourceRoute(wc.getURL()).episode === n) return true;
         ep = await this.poll(find, alive, 5000);
       }
       if (!ep) { delete method.episodeStage; delete method.episodeLink; delete method.watchLink; }
@@ -636,7 +561,7 @@ export class SiteNavigator {
       if (watch?.href) {
         await this.load(wc, watch.href, alive, status);
         if (method) { method.episodeStage = 'watchLink'; if (watch.selector) method.watchLink = watch.selector; }
-        if (episodeFromUrl(wc.getURL()) === n) return true;
+        if (this.webParser.sourceRoute(wc.getURL()).episode === n) return true;
         ep = await this.poll(find, alive, 8000);
       }
     }
@@ -689,7 +614,7 @@ export class SiteNavigator {
       if (!previousEpisode || previousEpisode.sourceId !== source.id || !alive()) return;
       const url = wc.getURL(), generation = this.pageGeneration.get(wc.id) ?? 0;
       if ((url === previousEpisode.url && generation === previousEpisode.generation) ||
-          (titleKey(url) === previousEpisode.pageKey && (await this.page<{matches: boolean}>(wc, {op:'episodeCheck',episode:previousEpisode.episode}))?.matches)) {
+          (this.webParser.sourceRoute(url).key === previousEpisode.pageKey && (await this.page<{matches: boolean}>(wc, {op:'episodeCheck',episode:previousEpisode.episode}))?.matches)) {
         if (alive() && wc.getURL() === url && (this.pageGeneration.get(wc.id) ?? 0) === generation) this.episodeContexts.set(wc.id, {...previousEpisode,url,generation,job});
       }
     };
@@ -776,11 +701,12 @@ export class SiteNavigator {
     const current = () => this.focusGen.get(wc.id) === gen && !wc.isDestroyed();
     this.focusWanted.set(wc.id, on);
     const previous = this.focusCss.get(wc.id);
-    if (!on && previous) {
-      await wc.removeInsertedCSS(previous).catch(() => undefined);
-      this.focusCss.delete(wc.id);
-    }
     if (!on) {
+      if (previous) {
+        this.focusCss.delete(wc.id);
+        await wc.removeInsertedCSS(previous).catch(() => undefined);
+      }
+      if (!current()) return false;
       await this.page(wc, { op: 'releasePlayer' });
       await this.focusChildren(wc,false);
       return false;

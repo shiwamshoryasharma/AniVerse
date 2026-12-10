@@ -1,5 +1,7 @@
 import type {
   AiringItem,
+  AiringSlot,
+  ForecastSlot,
   BrowseQuery,
   HomeData,
   HoverInfo,
@@ -90,6 +92,11 @@ query ($id: Int) {
     streamingEpisodes { title thumbnail url site }
     externalLinks { site url type color }
   }
+}`;
+
+const DETAIL_AIRING_QUERY = `query ($id: Int, $before: Int, $after: Int) {
+  recentAiring: Page(perPage: 12) { airingSchedules(mediaId: $id, airingAt_lesser: $before, sort: TIME_DESC) { episode airingAt } }
+  upcomingAiring: Page(perPage: 12) { airingSchedules(mediaId: $id, airingAt_greater: $after, sort: TIME) { episode airingAt } }
 }`;
 
 const searchQuery = (showAdult: boolean) => `${CARD}
@@ -277,6 +284,13 @@ export function browseVariables(q: BrowseQuery, excludeIds: number[], showAdult:
   return vars;
 }
 
+interface NativeMetadata {
+  metadataCards(raw: readonly unknown[]): MediaCard[];
+  metadataDetails(raw: unknown): MediaDetails;
+  metadataSearch(query: string, candidates?: readonly (readonly (string | null | undefined)[])[]): { broader: string | null; scores: number[]; order: number[] };
+  metadataForecast(next: AiringSlot, total: number | null, recent: readonly AiringSlot[], upcoming: readonly AiringSlot[]): ForecastSlot[];
+}
+
 export class AniListClient {
   private gate = new RateGate(12, 28);
   private inflight = new Map<string, Promise<unknown>>();
@@ -285,10 +299,11 @@ export class AniListClient {
     private fetchFn: FetchFn,
     private store: MetadataCache,
     private options: { showAdult: () => boolean; token: () => string | null },
+    private native?: NativeMetadata,
   ) {}
 
   /** Executes a GraphQL operation. `ttl` > 0 enables the SQLite response cache. */
-  async query<T>(query: string, variables: Record<string, unknown>, opts: { ttl?: number; auth?: boolean; token?: string } = {}): Promise<T> {
+  async query<T>(query: string, variables: Record<string, unknown>, opts: { ttl?: number; auth?: boolean; token?: string; timeoutMs?: number } = {}): Promise<T> {
     const key = `anilist:${hash(query)}:${JSON.stringify(variables)}`;
     const cacheContext=this.store.cacheContext();
     if (opts.ttl) {
@@ -309,6 +324,7 @@ export class AniListClient {
           method: 'POST',
           headers,
           body: { query, variables },
+          timeoutMs: opts.timeoutMs,
         }).catch((err: unknown) => {
           // An expired/revoked token comes back as HTTP 400 "Invalid token", not 401.
           if (token && err instanceof AppError && err.code === 'network' && /responded 40[01]/.test(err.message) && /invalid token/i.test(err.message)) {
@@ -348,17 +364,17 @@ export class AniListClient {
     // Titles that haven't premiered get their own "Coming soon" section instead of
     // the hero, charts and season grid (which would otherwise offer to play them).
     const released = (m: MediaCard) => !pendingRelease(m)?.title;
-    const trending = data.trending.media.map(mapCard);
-    const popularSeason = data.popularSeason.media.map(mapCard);
+    const trending = this.mapCards(data.trending.media);
+    const popularSeason = this.mapCards(data.popularSeason.media);
     const upcoming = new Map<number, MediaCard>();
-    for (const m of [...popularSeason, ...trending, ...data.upcoming.media.map(mapCard)]) if (!released(m) && !upcoming.has(m.id)) upcoming.set(m.id, m);
+    for (const m of [...popularSeason, ...trending, ...this.mapCards(data.upcoming.media)]) if (!released(m) && !upcoming.has(m.id)) upcoming.set(m.id, m);
     return {
-      spotlight: data.spotlight.media.filter((m) => m.bannerImage).map(mapCard).filter(released).slice(0, 9),
+      spotlight: this.mapCards(data.spotlight.media.filter((m) => m.bannerImage)).filter(released).slice(0, 9),
       trending: trending.filter(released),
       popularSeason: popularSeason.filter(released),
       upcoming: [...upcoming.values()].sort((a, b) => releaseKey(a) - releaseKey(b)),
-      topRated: data.topRated.media.map(mapCard),
-      recentlyAired: mapAiring(data.recent.airingSchedules, showAdult),
+      topRated: this.mapCards(data.topRated.media),
+      recentlyAired: this.mapAiring(data.recent.airingSchedules, showAdult),
       season,
     };
   }
@@ -371,13 +387,13 @@ export class AniListClient {
       { ttl: 600 },
     );
     // Broaden an empty first page without dropping the user's other filters.
-    const wider=q.search?broaderSearch(q.search):null;
+    const wider=q.search ? this.broaderSearch(q.search) : null;
     if(!data.Page.media.length&&wider&&(q.page??1)===1){
       data=await this.query(browseQuery(Object.keys(vars)),{...vars,search:wider},{ttl:600});
       data={Page:{...data.Page,pageInfo:{...data.Page.pageInfo,hasNextPage:false,total:data.Page.media.length}}};
     }
     return {
-      items: data.Page.media.map(mapCard),
+      items: this.mapCards(data.Page.media),
       page: data.Page.pageInfo.currentPage,
       hasNext: data.Page.pageInfo.hasNextPage,
       total: data.Page.pageInfo.total,
@@ -386,7 +402,13 @@ export class AniListClient {
 
   async details(id: number): Promise<MediaDetails> {
     const data = await this.query<{ Media: RawDetails }>(DETAILS_QUERY, { id }, { ttl: 3600 });
-    return mapDetails(data.Media);
+    const details = this.native?.metadataDetails(data.Media) ?? mapDetails(data.Media);
+    const next = details.nextAiring;
+    if (!this.native || !next || (details.status !== 'RELEASING' && details.status !== 'NOT_YET_RELEASED')) return details;
+    type Schedules = { recentAiring?: { airingSchedules: AiringSlot[] }; upcomingAiring?: { airingSchedules: AiringSlot[] } };
+    const schedule = await this.query<Schedules>(DETAIL_AIRING_QUERY, { id, before: next.airingAt, after: next.airingAt - 1 }, { ttl: 3600, timeoutMs: 3500 }).catch(() => null);
+    const airingForecast = this.native.metadataForecast(next, details.episodes, schedule?.recentAiring?.airingSchedules ?? [], schedule?.upcomingAiring?.airingSchedules ?? []);
+    return airingForecast.length ? { ...details, airingForecast } : details;
   }
 
   /** Resolve only public catalogue IDs, with the same official metadata/adult/library filters. */
@@ -396,7 +418,7 @@ export class AniListClient {
     const vars=browseVariables({...query,search:undefined,page:1,perPage:50},this.store.libraryIds(),this.options.showAdult());
     vars.id_in=selected;
     const data=await this.query<{Page:{media:RawMedia[]}}>(browseQuery(Object.keys(vars)),vars,{ttl:600});
-    return data.Page.media.map(mapCard);
+    return this.mapCards(data.Page.media);
   }
 
   async search(q: string): Promise<MediaCard[]> {
@@ -404,11 +426,19 @@ export class AniListClient {
     const fetchResults=async(search:string)=>(await this.query<{Page:{media:RawMedia[]}}>(
       searchQuery(this.options.showAdult()),{search},{ttl:1800})).Page.media;
     const primary=await fetchResults(q.trim());
-    const wider=broaderSearch(q);
+    const wider = this.broaderSearch(q);
     const nearby=primary.length<8&&wider ? await fetchResults(wider).catch(()=>[]) : [];
     const unique=[...new Map([...primary,...nearby].filter(raw=>this.options.showAdult()||!raw.isAdult).map(raw=>[raw.id,raw])).values()];
-    return unique.map(raw=>({raw,score:discoveryScore(q,[...Object.values(raw.title),...(raw.synonyms??[])])}))
-      .sort((a,b)=>b.score-a.score).slice(0,24).map(({raw})=>mapCard(raw));
+    const candidates = unique.map(raw => [...Object.values(raw.title), ...(raw.synonyms ?? [])]);
+    const nativeOrder = this.native?.metadataSearch(q, candidates).order;
+    const order = nativeOrder ?? this.scoreSearch(q, candidates).map((score, index) => ({ score, index }))
+      .sort((a, b) => b.score - a.score).map(({ index }) => index);
+    const ordered = order.slice(0, 24).map(index => unique[index]);
+    return this.mapCards(ordered);
+  }
+
+  scoreSearch(query: string, candidates: readonly (readonly (string | null | undefined)[])[]): number[] {
+    return this.native?.metadataSearch(query, candidates).scores ?? candidates.map(aliases => discoveryScore(query, aliases));
   }
 
   /**
@@ -423,7 +453,7 @@ export class AniListClient {
       { ttl: 90 },
     );
     const seen = new Set<number>();
-    const items = mapAiring(data.Page.airingSchedules, this.options.showAdult())
+    const items = this.mapAiring(data.Page.airingSchedules, this.options.showAdult())
       .filter((a) => !seen.has(a.media.id) && seen.add(a.media.id))
       .slice(0, 36);
     return { items, hasNext: data.Page.pageInfo.hasNextPage };
@@ -440,7 +470,7 @@ export class AniListClient {
       items.push(...data.Page.airingSchedules);
       if (!data.Page.pageInfo.hasNextPage) break;
     }
-    return mapAiring(items, this.options.showAdult());
+    return this.mapAiring(items, this.options.showAdult());
   }
 
   /** Extra details for hover cards (studio, original creator, synopsis, tags); cached for a week. */
@@ -474,12 +504,20 @@ export class AniListClient {
       tags: data.MediaTagCollection.filter((t) => showAdult || !t.isAdult).map((t) => t.name),
     };
   }
-}
 
-function mapAiring(items: RawAiring[], showAdult: boolean): AiringItem[] {
-  return items
-    .filter((a) => a.media && (showAdult || !a.media.isAdult))
-    .map((a) => ({ id: a.id, episode: a.episode, airingAt: a.airingAt, media: mapCard(a.media!) }));
+  private broaderSearch(query: string): string | null {
+    return this.native ? this.native.metadataSearch(query).broader : broaderSearch(query);
+  }
+
+  private mapCards(items: RawMedia[]): MediaCard[] {
+    return this.native?.metadataCards(items) ?? items.map(mapCard);
+  }
+
+  private mapAiring(items: RawAiring[], showAdult: boolean): AiringItem[] {
+    const visible = items.filter(a => a.media && (showAdult || !a.media.isAdult));
+    const media = this.mapCards(visible.map(a => a.media!));
+    return visible.map((a, index) => ({ id: a.id, episode: a.episode, airingAt: a.airingAt, media: media[index] }));
+  }
 }
 
 function roundTo(n: number, step: number) {

@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { describe, expect, it } from 'vitest';
 import { Store } from '../../app/core/db/store';
 import { parseRecipes, recipeFor } from '../../app/core/sources/recipes';
-import { deriveEpisodeUrl, searchQueries, titleKey } from '../../electron/siteNavigator';
 import { isSourceCatalogueUrl } from '../../app/core/sources/text';
 import { pageScript } from '../../electron/sitePage';
+
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
+const titleKey = (url: string) => parser.sourceRoute(url).key;
+const deriveEpisodeUrl = (links: Record<number, string>, episode: number) => parser.navigationPlan('', links, episode).derived;
 
 describe('site navigator helpers', () => {
   it('derives sibling episode URLs from query and path patterns', () => {
@@ -15,23 +20,40 @@ describe('site navigator helpers', () => {
     expect(deriveEpisodeUrl({ 0: 'https://x.to/anime/frieren' }, 2)).toBeNull();
   });
 
+  it('plans current, cached and sibling routes without swapping series', () => {
+    const target = 'https://stream-one.test/watch/skybound/2';
+    const links = { 1: target.replace('/2', '/1'), 2: target };
+    expect(parser.navigationPlan(target + '?lang=dub', links, 2)).toEqual({ current: true, cached: target, derived: null });
+    expect(parser.navigationPlan('https://stream-one.test/watch/copper/2', links, 2)).toEqual({ current: false, cached: target, derived: null });
+    expect(parser.navigationPlan(target, { 1: 'https://stream-one.test/watch/skybound/1' }, 3).derived).toBe('https://stream-one.test/watch/skybound/3');
+    expect(parser.navigationPlan('', { 1: 'https://stream-one.test/watch/skybound?ep=1&ep=7&lang=dub' }, 2).derived).toBe('https://stream-one.test/watch/skybound?ep=2&lang=dub');
+  });
+
+  it('reads episode routes, catalogue locations and slugs', () => {
+    expect(parser.sourceRoute('https://stream-one.test/watch/skybound/0005/')).toMatchObject({ episode: 5, slug: 'skybound', catalogue: false });
+    expect(parser.sourceRoute('https://stream-one.test/#/catalogue?ep=1')).toMatchObject({ episode: null, catalogue: true });
+    expect(parser.sourceRoute('https://stream-one.test/watch/copper/12345')).toMatchObject({ episode: null, catalogue: false });
+    expect(parser.sourceRoute('about:blank')).toMatchObject({ episode: null, catalogue: false });
+  });
+
   it('compares pages of the same title regardless of episode', () => {
     expect(titleKey('https://stream-one.test/watch/frieren?ep=1&lang=sub')).toBe(titleKey('https://www.stream-one.test/watch/frieren?ep=7'));
     expect(titleKey('https://stream-two.test/watch/frieren/ep-1')).toBe(titleKey('https://stream-two.test/watch/frieren/ep-12'));
+    expect(titleKey('https://stream-two.test/watch/frieren/2/ep-1')).toBe(titleKey('https://stream-two.test/watch/frieren'));
     expect(titleKey('https://stream-two.test/watch/frieren/ep-1')).not.toBe(titleKey('https://stream-two.test/watch/other/ep-1'));
   });
 
   it('builds search-friendly queries', () => {
-    expect(searchQueries(['Frieren: Beyond Journey’s End', 'Sousou no Frieren'])).toEqual(['Frieren Beyond Journeys End', 'Sousou no Frieren', 'Frieren']);
-    expect(searchQueries(['Re:ZERO -Starting Life in Another World-'])).toEqual(['Re ZERO Starting Life in Another World']);
-    expect(searchQueries(['One Piece', 'ONE PIECE'])).toEqual(['One Piece']);
+    expect(parser.searchQueries(['Frieren: Beyond Journey’s End', 'Sousou no Frieren'])).toEqual(['Frieren Beyond Journeys End', 'Sousou no Frieren', 'Frieren']);
+    expect(parser.searchQueries(['Re:ZERO -Starting Life in Another World-'])).toEqual(['Re ZERO Starting Life in Another World']);
+    expect(parser.searchQueries(['One Piece', 'ONE PIECE'])).toEqual(['One Piece']);
   });
 
   it('distinguishes provider catalogue routes and watch links', () => {
     expect(isSourceCatalogueUrl('https://stream-one.test/search')).toBe(true);
     expect(isSourceCatalogueUrl('https://stream-one.test/#/catalogue?ep=1')).toBe(true);
     expect(isSourceCatalogueUrl('https://stream-one.test/watch/star-painter-2?ep=1')).toBe(false);
-    expect(searchQueries(["A Painter's Tale Season 2", 'Gaka Monogatari 2nd Season'])).toContain("A Painter's Tale");
+    expect(parser.searchQueries(["A Painter's Tale Season 2", 'Gaka Monogatari 2nd Season'])).toContain("A Painter's Tale");
   });
 
   it('serialises the in-page script with its arguments', () => {
