@@ -36,6 +36,7 @@ import { useInterfaceLayout } from '../lib/interfaceLayout';
 import { activeSeasonalTheme, seasonalVisuals } from '../../../app/shared/seasonal';
 import { useMidnightTheme } from '../lib/desktopTheme';
 import { DesktopSeasonalVisuals, useSeasonalDate } from '../lib/seasonal';
+import { setSeason } from '../lib/vfx';
 import { IncognitoButton } from './Privacy';
 import { ReleaseAnnouncements } from './Changelog';
 import { UpdateBadge } from './Updates';
@@ -97,6 +98,7 @@ export function Shell() {
     root.dataset.seasonal = String(festival);
     if (season) root.dataset.seasonalTheme = season;
     else delete root.dataset.seasonalTheme;
+    setSeason(season);
     if (icon) icon.href = isAniVerse2 ? './aniverse2-mark.png' : festival ? './festival-icon.svg' : './aniverse-mark.png';
   }, [festival, season]);
 

@@ -24,7 +24,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { usePrivacy, useWatchSources } from '../lib/privacy';
 import { PrivateTitleButton } from '../components/Privacy';
 import { SourceFallback, shouldFallback } from '../../../app/shared/sourceFallback';
-import { episodeFromUrl, isSourceCatalogueUrl, seriesMarkers } from '../../../app/core/sources/text';
+import { episodeFromUrl, isSourceCatalogueUrl } from '../../../app/core/sources/text';
 import { playbackHealth, type PlaybackHealth, type PlaybackSample } from '../../../app/shared/playback';
 import type { MediaDetails, ProbeResult, SiteOptions, SourceInfo, Stream, SiteEpisodeCard } from '../../../app/shared/types';
 import { CommentsPanel } from '../components/CommentsPanel';
@@ -46,7 +46,6 @@ import { EpisodeCast } from '../components/EpisodeCast';
 import { VlcStream } from '../components/VlcStream';
 import { SiteQuantumAudioControl } from '../player/SiteQuantumAudioControl';
 import { QuantumAudioUnavailable } from '../player/QuantumAudioControl';
-import { DownloadMp4Button } from '../components/DownloadMp4Button';
 import { SiteAnime4K } from '../components/Anime4K';
 import { VideoPlayer, type PlayerControls } from '../player/VideoPlayer';
 
@@ -94,13 +93,6 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   const qc = useQueryClient();
   const snapshot = useMemo(() => snapshotOf(media, lang), [media, lang]);
   const title = titleOf(media, lang);
-  const filenameContext = useMemo(() => ({
-    title,
-    season: [title, ...Object.values(media.title), ...media.synonyms]
-      .filter((value): value is string => typeof value === 'string')
-      .map(value => seriesMarkers(value).season).find(value => value !== null) ?? 1,
-    episode,
-  }), [title, media.title, media.synonyms, episode]);
   const layout = useInterfaceLayout(settings.appearance.style);
   const episodeShelf = layout === 'cinema' || layout === 'dock';
 
@@ -170,9 +162,6 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   const webContentsId = webContents?.partition===(source?.partition??null) ? webContents.id : null;
   const setWebContentsId = (id:number|null) => setWebContents({partition:source?.partition??null,id});
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
-  const downloadScope = [sourceId, source?.partition, media.id, episode].join(':');
-  const [download, setDownload] = useState<{ scope: string; url: string } | null>(null);
-  const offeredDownload = download?.scope === downloadScope ? download.url : null;
   const player = useRef<PlayerControls | null>(null);
   const screenHost = useRef<HTMLDivElement | null>(null);
   const progressAt = useRef<{ position: number; duration: number } | null>(null);
@@ -443,7 +432,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
   } else if (mode === 'web') {
     screen = (
       <>
-        <WebSession key={source.partition} source={source} mediaId={media.id} src="about:blank" toolbar={false} suspended={!siteVisible || !!choosing} onDirectMp4={(url) => setDownload(url ? { scope: downloadScope, url } : null)} onSurfaceError={(error) => setAttachError(error ? siteKey : null)} controls={siteControls} onNavigate={onSiteNavigate} onWebContents={setWebContentsId} />
+        <WebSession key={source.partition} source={source} mediaId={media.id} src="about:blank" toolbar={false} suspended={!siteVisible || !!choosing} onSurfaceError={(error) => setAttachError(error ? siteKey : null)} controls={siteControls} onNavigate={onSiteNavigate} onWebContents={setWebContentsId} />
         {((siteBusy && !siteVisible) || choosing) && (
           <AnimeLoader label={choosing ?? siteStatus ?? `Loading episode ${episode}…`} hint={slowKey === navKey && !choosing ? `${source.name} is taking a while.` : undefined}>
             {slowKey === navKey && !choosing && (
@@ -548,9 +537,6 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
             {!nativePlayer && (isSite
               ? <SiteQuantumAudioControl id={webContentsId} ready={!!navKey && navReady === navKey && !siteBusy && !choosing} />
               : <QuantumAudioUnavailable labelled />)}
-            <DownloadMp4Button url={offeredDownload} sourceId={sourceId ?? undefined} filenameContext={filenameContext}
-              webContentsId={isSite && !privatePlayback && navReady === navKey && !siteBusy && !choosing ? webContentsId ?? undefined : undefined}
-              unavailableReason={isSite && !privatePlayback ? 'Open an episode to check its download options.' : 'Video saving is unavailable for this player.'} />
           </div>}
 
           <div className="toolbar">

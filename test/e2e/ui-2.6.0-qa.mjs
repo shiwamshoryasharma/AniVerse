@@ -84,10 +84,32 @@ try {
   await page.getByRole('button', { name: 'Got it', exact: true }).click({ timeout: 1600 }).catch(() => undefined);
   await check('Seasonal settings use the expected dates and restore the underlying accent', async () => {
     await page.waitForFunction(() => document.documentElement.dataset.seasonalTheme === 'holiday');
-    const snow = await page.evaluate(() => getComputedStyle(document.querySelector('.app'), '::after').animationName);
-    assert.equal(snow, 'holiday-snow');
+    const scene = () => page.evaluate(() => [...document.querySelectorAll('canvas[aria-hidden="true"]')].some(canvas => canvas.style.zIndex === '2147482000'));
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.app'), '::after').boxShadow !== 'none'), true);
+    await page.waitForFunction(() => [...document.querySelectorAll('canvas[aria-hidden="true"]')].some(canvas => canvas.style.zIndex === '2147482000'));
+    // Snow reaches the bottom edge and stays as a capped drift (never taller than 12 px).
+    await page.waitForFunction(() => {
+      const canvas = [...document.querySelectorAll('canvas[aria-hidden="true"]')].find(item => item.style.zIndex === '2147482000');
+      const ratio = canvas.width / innerWidth, rows = Math.ceil(14 * ratio);
+      const data = canvas.getContext('2d').getImageData(0, canvas.height - rows, canvas.width, rows).data;
+      for (let index = 3; index < data.length; index += 4) if (data[index] > 200) return true;
+      return false;
+    }, undefined, { timeout: 70000, polling: 1000 });
+    await go('/', '.rail-track .mcard');
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(artifacts, 'ui-holiday-home.png') });
+    // Snow caps are pseudo-elements of the card, so they hover and stack with it.
+    const cap = () => page.locator('.rail-track .mcard').first().evaluate(card => {
+      const style = getComputedStyle(card, '::before');
+      return { image: style.backgroundImage.startsWith('url("data:image/svg'), card: card.getBoundingClientRect().top, level: style.transform };
+    });
+    assert.equal((await cap()).image, true);
+    await page.locator('.rail-track .mcard').first().hover();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: path.join(artifacts, 'ui-holiday-hover.png') });
+    await go('/settings/themes', '.theme-styles');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.app'), '::after').animationName === 'none');
+    assert.equal(await scene(), true);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const underlying = await page.evaluate(() => document.documentElement.dataset.accent);
     await page.screenshot({ path: path.join(artifacts, 'ui-2.6.0-holiday.png') });
@@ -95,9 +117,11 @@ try {
     await page.waitForFunction(() => !document.documentElement.dataset.seasonalTheme);
     await theme('New Year theme', 'On');
     await page.waitForFunction(() => document.documentElement.dataset.seasonalTheme === 'new-year');
+    assert.equal(await scene(), true);
     await page.screenshot({ path: path.join(artifacts, 'ui-2.6.0-new-year.png') });
     await theme('New Year theme', 'Automatic');
     await page.waitForFunction(accent => !document.documentElement.dataset.seasonalTheme && document.documentElement.dataset.accent === accent, underlying);
+    assert.equal(await scene(), false);
   });
 
   const routes = [
@@ -143,6 +167,9 @@ try {
       const rail = item.closest('.rail-track').getBoundingClientRect(), box = item.getBoundingClientRect();
       return box.top > rail.top && box.left > rail.left && getComputedStyle(item.closest('.section')).contentVisibility === 'visible';
     }, undefined, { timeout: 5000 });
+    const frame = await card.evaluate(element => { const style = getComputedStyle(element); return [style.backgroundColor, style.boxShadow, style.borderRadius, style.outlineStyle]; });
+    assert.deepEqual(frame, ['rgba(0, 0, 0, 0)', 'none', '0px', 'none'], 'poster cards have no frame of their own');
+    await page.screenshot({ path: path.join(artifacts, 'ui-card-hover.png') });
     await page.mouse.move(15, 65);
     const arrow = page.getByRole('button', { name: 'Scroll right', exact: true }).first();
     await arrow.hover();

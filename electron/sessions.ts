@@ -2,7 +2,7 @@ import { observeSourceNetwork } from './ownedPlayerFrame';
 import type {RustPolicy} from '../app/core/security/rustPolicy';
 import {SourceNetworkGuard} from './sourceNetwork';
 import { randomUUID } from 'node:crypto';
-import { app, Menu, session, shell, webContents, type Session, type WebContents } from 'electron';
+import { app, session, shell, webContents, type Session, type WebContents } from 'electron';
 import { isChallengeTitle } from '../app/core/net/cloudflare';
 import type { SourceRegistry } from '../app/core/sources/registry';
 import type { SiteFetcher, SiteFetchOptions, SiteResponse } from '../app/core/sources/types';
@@ -12,7 +12,6 @@ import { AppError } from '../app/core/util';
 import type { AppNotice, CloudflareEvent, MediaRef, Settings, SourceInfo } from '../app/shared/types';
 import type { Adblocker } from './adblock';
 import type { CloudflareSolver } from './cloudflare';
-import { SourceMp4Download } from './sourceMp4Download';
 
 /** Identity providers a site may legitimately send the user to for sign-in. */
 const SIGN_IN_HOSTS = [
@@ -112,8 +111,6 @@ export class SessionManager implements SiteFetcher {
     private webParser: Pick<RustWebParser, 'sourceBodyLimit' | 'sourceResponse' | 'sourcePartition' | 'sourceSignedIn'>,
     private privateSessionActive:()=>boolean=()=>false,
     private navigationBlocked?: (guest: WebContents, destination?: string) => boolean,
-    private downloadFolder: () => string | null = () => null,
-    private mp4?: SourceMp4Download,
   ) {}
 
   /** Creates/configures the isolated session for a source (idempotent). */
@@ -141,26 +138,10 @@ export class SessionManager implements SiteFetcher {
       ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen' || permission === 'clipboard-sanitized-write');
       ses.setDevicePermissionHandler(() => false);
       ses.on('will-download', (event, item) => {
-        // Source pages cannot start downloads. The app offers an explicit native MP4 action.
+        // Source pages cannot start downloads.
         event.preventDefault();
         this.notify({ level: 'warn', message: `Blocked a download from ${source.name}: ${item.getFilename()}`, sourceId: source.id });
       });
-      if (this.mp4 && source.kind === 'web' && source.partition.startsWith('persist:')) {
-        const managedGuest = (details: { webContents?: WebContents; webContentsId?: number }) => {
-          const guest = details.webContents ??
-            (details.webContentsId === undefined ? undefined : webContents.fromId(details.webContentsId));
-          return guest && !guest.isDestroyed() && guest.session === ses && this.guests.get(guest.id) === source.id
-            ? guest : undefined;
-        };
-        ses.webRequest.onSendHeaders({ urls: ['<all_urls>'] }, details => {
-          const guest = managedGuest(details);
-          if (guest) this.mp4?.capture.request(guest, details);
-        });
-        ses.webRequest.onResponseStarted({ urls: ['<all_urls>'] }, details => {
-          const guest = managedGuest(details);
-          if (guest) this.mp4?.capture.response(guest, details);
-        });
-      }
     }
     this.applyAdblock(source, ses);
     return scope;
@@ -209,10 +190,7 @@ export class SessionManager implements SiteFetcher {
   /** Applies navigation, popup and Cloudflare policies to a source webview. */
   manageGuest(guest: WebContents, source: SourceInfo) {
     this.guests.set(guest.id, source.id);
-    if (this.mp4 && source.kind === 'web' && source.partition.startsWith('persist:')) {
-      this.mp4.capture.manage(guest);
-      observeSourceNetwork(guest);
-    }
+    if (source.kind === 'web' && source.partition?.startsWith('persist:')) observeSourceNetwork(guest);
     guest.once('destroyed', () => {
       this.guests.delete(guest.id);
       clearTimeout(this.challengeTimers.get(guest.id));
@@ -235,25 +213,6 @@ export class SessionManager implements SiteFetcher {
         void shell.openExternal(url);
       }
       return { action: 'deny' };
-    });
-
-    if (process.platform === 'win32' && source.kind === 'web') guest.on('context-menu', (_event, params) => {
-      if (guest.isDestroyed() || this.isGuestOf(guest) !== source.id) return;
-      const current = this.sourceForSession(guest.session);
-      if (!current?.enabled) return;
-      const url = [params.linkURL, params.mediaType === 'video' ? params.srcURL : '']
-        .find(url => url && this.security.decide({ context: 'mp4', url, source: current.url }).allowed);
-      if (!url) return;
-      Menu.buildFromTemplate([{
-        label: 'Save MP4 as…',
-        click: () => {
-          if (guest.isDestroyed() || this.sourceForSession(guest.session)?.url !== current.url) return;
-          this.mp4 ??= new SourceMp4Download(this.security, this.downloadFolder);
-          void this.mp4.save(guest, url).then(saved => {
-            if (saved) this.notify({ level: 'info', message: 'MP4 saved.' });
-          }).catch(error => this.notify({ level: 'error', message: error instanceof Error ? error.message : 'MP4 download failed.' }));
-        },
-      }]).popup({ frame: params.frame ?? undefined });
     });
 
     const guardNavigation = (event: Electron.Event, url: string, redirect = false) => {

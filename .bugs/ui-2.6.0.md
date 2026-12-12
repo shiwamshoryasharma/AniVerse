@@ -19,3 +19,15 @@
 - Both complete Vitest passes passed 405 tests. The native media worker passed 32 Rust tests.
 - The desktop QA matrix covered 12 routes at 1024 and 1440 pixels across Classic, Studio, Cinema, Dock and Atlas. It also checked seasonal controls, reduced motion, hover, local-file range streaming, stream revocation and effects allocation.
 - The source and VLC regressions used neutral fixtures. The VLC receiver ran on the same Windows machine via its selected LAN adapter. A physical second-device link and the provider shown in the original report remain unverified.
+
+# AniVerse 2.8.0 QA
+
+| ID | Reproduction and cause | Result |
+| --- | --- | --- |
+| AV-280-01 | Home, Latest episodes (Modern Windows layouts): each poster card showed a second rounded frame and fill around poster and caption, so the caption touched the frame edge and the keyboard focus box surrounded both. The AniVerse2 appearance rules applied card background and radius to `.mcard`. | Fixed. `.mcard` is frameless; the border, hover ring and focus ring sit on the poster. The QA run asserts the card has no fill, shadow, radius or outline. |
+| AV-280-02 | Accent badges (EP 12, EP 11 soon) on posters used a see-through tint and were unreadable over bright or busy artwork. | Fixed. Badges on posters have a solid dark backing and a hairline ring. |
+| AV-280-03 | Removing the source download hooks made `manageGuest` read `source.partition` on sources that have none (popup-policy test failed). | Fixed with an optional check before the first release build. |
+| AV-280-04 | The earlier Holiday snow was one animated CSS layer that never touched element edges. | Replaced by one low-resolution canvas. The QA run waits until snow forms a drift on the bottom edge and checks that reduced motion keeps the layer. |
+| AV-260-03 | VLC cutoff and start position on the original source and a second LAN device. | Still open. VLC is not installed on this PC, so only the local-file stream check (HTTP 206 range, revoked on leaving) ran. |
+
+Not covered: real second-device VLC playback, audio by ear (8D orbit is verified by a DSP test of ear balance, not listening), live provider playback and the installer update path.

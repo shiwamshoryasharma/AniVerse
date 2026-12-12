@@ -1,4 +1,3 @@
-import type { EpisodeDownloadContext } from './download-filename';
 // Typed contract between the renderer and the main process.
 // Each entry is [input, output]. The main process validates every input
 // with the zod schema registered for the same method (electron/ipc.ts).
@@ -157,10 +156,7 @@ export interface RpcContract {
   'vlc.play': [{ ticket: string }, void];
   'vlc.ready': [{ ticket: string }, { id: string; url: string }];
   'vlc.stop': [{ id: string }, void];
-  'player.mp4Folder': [{ action: 'get' | 'choose' | 'reset' }, string | null];
 
-  'player.saveMp4': [{ url: string; sourceId?: string; filenameContext?: EpisodeDownloadContext }, boolean];
-  'player.saveSiteMp4': [{ webContentsId: number; filenameContext?: EpisodeDownloadContext; maxHeight?: number }, boolean];
   'player.quantum': [{ webContentsId: number; action: 'enable' | 'off' | 'level' | 'status'; intensity?: number }, { state: 'off' | 'waiting' | 'active' | 'unavailable' }];
   'sources.hoverAudio': [{ sourceId: string; mediaId: number }, { sub: number | null; dub: number | null; total: number | null } | null];
 
@@ -203,7 +199,6 @@ export interface RpcContract {
   'update.download': [void, UpdateState];
   /** Quits AniVerse, installs the downloaded update silently and starts the new version. */
   'update.install': [void, void];
-  'update.migrateToAniVerse2': [void, 'no-release' | 'cancelled' | 'starting'];
 }
 
 export type RpcMethod = keyof RpcContract;
@@ -211,7 +206,6 @@ export type RpcInput<M extends RpcMethod> = RpcContract[M][0];
 export type RpcOutput<M extends RpcMethod> = RpcContract[M][1];
 
 export interface EventContract {
-  'mp4.progress': { received: number; total: number | null };
   'sources.changed': SourceInfo[];
   'privacy.changed': import('./types').PrivacyState;
   'cloudflare.status': CloudflareEvent;
@@ -236,8 +230,6 @@ export interface AniverseBridge {
   readonly modernWindows?: boolean;
   readonly edition?: 'aniverse2';
   readonly releasePlayerFile?: (url: string) => Promise<void>;
-  readonly saveMp4?: (url: string, sourceId?: string, filenameContext?: EpisodeDownloadContext) => Promise<boolean>;
-  readonly saveSiteMp4?: (webContentsId: number, filenameContext?: EpisodeDownloadContext, maxHeight?: number) => Promise<boolean>;
   readonly onMp4Progress?: (listener: (progress: { received: number; total: number | null }) => void) => () => void;
   readonly hoverSourceAudio?: (sourceId: string, mediaId: number) => Promise<{ sub: number | null; dub: number | null; total: number | null } | null>;
   readonly windowControls?: {

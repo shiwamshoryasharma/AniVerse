@@ -9,6 +9,10 @@ const AMBIENCE: usize = 2048;
 const MAKEUP: f32 = 1.22;
 const LOW_SHELF_GAIN: f32 = 0.333_521_43; // 10^(2.5/20) - 1
 const CENTER: f32 = std::f32::consts::FRAC_1_SQRT_2;
+// 8D orbit: the side/rear ambience circles the head once every ORBIT_SECONDS.
+// Unit vectors (cos, sin) of the SL, SR, BL, BR azimuths; dialogue stays centred.
+const ORBIT_SECONDS: f32 = 9.0;
+const ORBIT_AZIMUTH: [[f32; 2]; 4] = [[0.0, -1.0], [0.0, 1.0], [-0.819_152, -0.573_576], [-0.819_152, 0.573_576]];
 
 #[derive(Clone, Copy)]
 enum Position {
@@ -145,6 +149,10 @@ pub struct Dsp {
     impact_fast: f32,
     impact_slow: f32,
     swell: f32,
+    orbit: [f32; 2],
+    orbit_step: [f32; 2],
+    presence_alpha: f32,
+    presence: f32,
 }
 
 impl Dsp {
@@ -190,6 +198,13 @@ impl Dsp {
             impact_fast: 0.0,
             impact_slow: 0.0,
             swell: 0.0,
+            orbit: [1.0, 0.0],
+            orbit_step: {
+                let angle = std::f32::consts::TAU / (ORBIT_SECONDS * rate);
+                [angle.cos(), angle.sin()]
+            },
+            presence_alpha: alpha(1_800.0),
+            presence: 0.0,
         })
     }
 
@@ -207,6 +222,7 @@ impl Dsp {
         self.impact_fast = 0.0;
         self.impact_slow = 0.0;
         self.swell = 0.0;
+        self.presence = 0.0;
     }
 
     pub fn process(
@@ -316,15 +332,22 @@ impl Dsp {
         self.ambience_cursor = (at + 1) & (AMBIENCE - 1);
         self.rear_low[0] += self.rear_alpha * (rear_left - self.rear_low[0]);
         self.rear_low[1] += self.rear_alpha * (rear_right - self.rear_low[1]);
+        // Advance the orbit by one sample (rotation, then a cheap renormalisation).
+        let [c, s] = self.orbit;
+        let [cd, sd] = self.orbit_step;
+        let (c, s) = (c * cd - s * sd, s * cd + c * sd);
+        let n = 1.5 - 0.5 * (c * c + s * s);
+        self.orbit = [c * n, s * n];
+        let [sl, sr, bl, br] = ORBIT_AZIMUTH.map(|[x, y]| 1.4 * (0.6 + 0.4 * (c * x + s * y)));
         let bed = [
             left - 0.35 * mid,
             right - 0.35 * mid,
-            0.5 * mid,
+            0.62 * mid,
             0.6 * self.bass,
-            0.8 * self.rear_low[0],
-            -0.8 * self.rear_low[1],
-            0.7 * side_left + 0.25 * air,
-            -0.7 * side_right + 0.25 * air,
+            0.57 * bl * self.rear_low[0],
+            -0.57 * br * self.rear_low[1],
+            0.5 * sl * side_left + 0.25 * air,
+            -0.5 * sr * side_right + 0.25 * air,
         ];
         let (_, wet) = self.bed(&bed, &SURROUND_BACK, true, mid);
         ([left, right], wet)
@@ -375,9 +398,12 @@ impl Dsp {
             match *position {
                 Position::Center => {
                     let center = CENTER * sample;
+                    // A gentle presence lift above ~1.8 kHz keeps dialogue clear through two drivers.
+                    self.presence += self.presence_alpha * (center - self.presence);
+                    let clear = center + 0.4 * (center - self.presence);
                     for ear in 0..2 {
                         dry[ear] += center;
-                        wet[ear] += center;
+                        wet[ear] += clear;
                     }
                 }
                 Position::Lfe => {

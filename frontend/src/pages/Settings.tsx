@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Download, Info, KeyRound, LogOut, Palette, Play, RefreshCw, RotateCw, Search, Shield, UserRound, Globe, Link2, X, Cpu, ContactRound, ScrollText } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -14,7 +14,7 @@ import { ThemePresets } from '../components/ThemePresets';
 import { GraphicsPanel } from '../components/GraphicsPanel';
 import { updateSummary, useInstallUpdate } from '../lib/updates';
 import { RadioGroup, Select } from '../components/controls';
-import { call, errorText, isAniVerse2, modernWindows, platform } from '../lib/bridge';
+import { call, errorText, isAniVerse2, modernWindows } from '../lib/bridge';
 import { cx, timeAgo } from '../lib/format';
 import { keys, useAccounts, useAdblockStats, useAppInfo, useSettings, useSources, useUpdateSettings, useUpdateSource, useUpdateState } from '../lib/queries';
 import { useToast } from '../lib/useToast';
@@ -255,31 +255,12 @@ function GeneralSection() {
 
 const numberOptions = (values: number[], label: (v: number) => string) => values.map((v) => ({ value: v, label: label(v) }));
 
-function DownloadFolderSetting() {
-  const toast = useToast();
-  const client = useQueryClient();
-  const key = ['windows-mp4-folder'];
-  const folder = useQuery({ queryKey: key, queryFn: () => call('player.mp4Folder', { action: 'get' }) });
-  const change = useMutation({
-    mutationFn: (action: 'choose' | 'reset') => call('player.mp4Folder', { action }),
-    onSuccess: value => client.setQueryData(key, value),
-    onError: error => toast.push({ level: 'error', message: errorText(error) }),
-  });
-  return <Setting title="MP4 download folder" desc={<span style={{ overflowWrap: 'anywhere' }}>
-    {folder.isPending ? 'Loading folder…' : folder.isError ? errorText(folder.error) : folder.data || 'Windows Downloads'}
-  </span>}>
-    <button className="btn sm" disabled={change.isPending} onClick={() => change.mutate('choose')}>Choose folder</button>
-    {folder.data && <button className="btn sm" disabled={change.isPending} onClick={() => change.mutate('reset')}>Reset</button>}
-  </Setting>;
-}
-
 function PlayerSection() {
   const s = useSettings().player;
   const save = useSave();
   return (
     <>
     <Group title="Anime4K · up to 4K"><div className="card-pad"><Anime4KPanel /></div></Group>
-    <Group title="Downloads"><DownloadFolderSetting /></Group>
     <Group title="Playback">
       <Setting title="Autoplay" desc="Start playing as soon as a stream loads.">
         <Switch label="Autoplay" on={s.autoplay} onChange={(v) => save({ player: { autoplay: v } })} />
@@ -674,20 +655,11 @@ function UpdatesGroup() {
       .catch((err) => toast.push({ level: 'error', message: errorText(err) }))
       .finally(() => setBusy(false));
   };
-  const migrate = () => {
-    setBusy(true);
-    call('update.migrateToAniVerse2')
-      .then((result) => {
-        if (result === 'no-release') toast.push({ level: 'info', message: 'A signed AniVerse2 Windows release is not available yet.' });
-      })
-      .catch((err) => toast.push({ level: 'error', message: errorText(err) }))
-      .finally(() => setBusy(false));
-  };
   const off = u.status === 'disabled';
   const working = busy || u.status === 'checking' || u.status === 'downloading';
   return (
     <Group title="Updates">
-      <Setting title={`${isAniVerse2 ? 'AniVerse2' : 'AniVerse'} ${u.current}`} desc={updateSummary(u)}>
+      <Setting title={`AniVerse ${u.current}`} desc={updateSummary(u)}>
         {u.status === 'downloaded' ? (
           <button className="btn primary sm" onClick={() => void install()}>
             <RotateCw size={14} /> Restart to update
@@ -707,13 +679,6 @@ function UpdatesGroup() {
           </button>
         )}
       </Setting>
-      {platform === 'win32' && !isAniVerse2 && !off && (
-        <Setting title="AniVerse2" desc="Copies your saved sources, settings, and history to AniVerse2. AniVerse 1 stays installed.">
-          <button className="btn sm" disabled={working || u.status === 'downloaded'} onClick={migrate}>
-            <ArrowUp size={14} /> Update AniVerse to AniVerse2
-          </button>
-        </Setting>
-      )}
       {u.status === 'downloading' && (
         <div className="card-pad">
           <div className="update-progress" role="progressbar" aria-valuenow={Math.floor(u.progress?.percent ?? 0)} aria-valuemin={0} aria-valuemax={100}>

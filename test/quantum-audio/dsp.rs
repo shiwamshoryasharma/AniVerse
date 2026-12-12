@@ -299,3 +299,27 @@ fn changing_render_block_lengths_preserves_the_sample_timeline() {
         }
     }
 }
+
+#[test]
+fn ambience_orbits_the_head_so_ear_balance_changes_over_time() {
+    let mut dsp = Dsp::new(RATE).unwrap();
+    let mut output = [[0.0; MAX_FRAMES]; 2];
+    let mut input = SILENT;
+    warm(&mut dsp, &mut output, 2);
+    let mut balance = Vec::new();
+    for _ in 0..9 {
+        let (mut left, mut right) = (0.0, 0.0);
+        for block in 0..375 {
+            for i in 0..MAX_FRAMES {
+                let tone = 0.2 * ((block * MAX_FRAMES + i) as f32 * 0.13).sin();
+                (input[0][i], input[1][i]) = (tone, -tone);
+            }
+            assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
+            left += rms(&output[0]);
+            right += rms(&output[1]);
+        }
+        balance.push(left / right);
+    }
+    let (min, max) = balance.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    assert!(max - min > 0.05, "ear balance never moved: {balance:?}");
+}

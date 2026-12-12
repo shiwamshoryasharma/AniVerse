@@ -1,7 +1,6 @@
 import { Clapperboard, FolderOpen, Link2 } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { ErrorState } from '../components/common';
-import { DownloadMp4Button } from '../components/DownloadMp4Button';
 import { VlcStream } from '../components/VlcStream';
 import { useEffect, useState } from 'react';
 import { call, errorText, isAniVerse2 } from '../lib/bridge';
@@ -63,7 +62,6 @@ export function PlayerPage() {
           <button className="btn" onClick={() => void openFile()}>
             <FolderOpen size={15} /> Open file
           </button>
-          <DownloadMp4Button url={input.trim()} />
           {!isAniVerse2 && playing?.source.url.startsWith('media://local/') && <VlcStream key={playing.source.url} source={{ url: playing.source.url }} />}
         </div>
         <span className="faint" style={{ fontSize: 'var(--fs-xs)' }}>

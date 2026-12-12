@@ -5,6 +5,18 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.8.0',date:'2026-12-12',title:'Snow, fireworks and clearer 8D audio',
+   summary:'Seasonal scenes, cleaner poster cards, sharper headphone audio and a simpler update panel.',
+   items:[
+    {kind:'added',icon:'sparkles',title:'Snow that settles',description:'The Holiday theme drops snow that gathers in small capped drifts on the bottom edge and on card and button tops, inside a frosted window frame.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'added',icon:'sparkles',title:'New Year fireworks',description:'The New Year theme adds fireworks, firecracker strings, occasional lightning and drifting spring petals on a single low-resolution layer.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'improved',icon:'sparkles',title:'8D Quantum Audio',description:'Surround ambience now circles the head slowly while dialogue stays centred, with a presence lift for clearer speech on two-driver headphones.'},
+    {kind:'improved',icon:'layout',title:'Cleaner poster cards',description:'Poster cards no longer draw a second frame around the poster and caption. The border, hover ring and focus ring sit on the poster, and badges are easier to read.'},
+    {kind:'improved',icon:'cast',title:'Lighter 4K upscaling',description:'Anime4K starts on the lighter shaders for 1440p and larger targets and never renders more pixels than the display can show.'},
+    {kind:'improved',icon:'history',title:'Better episode forecasts',description:'A single clear daily, weekly or fortnightly gap now sets the forecast interval for upcoming episodes.'},
+    {kind:'fixed',icon:'shield',title:'Security update',description:'Updated react-router, cross-spawn and other dependencies to patched versions.'},
+    {kind:'fixed',icon:'fix',title:'Simpler updates, no source downloads',description:'The AniVerse2 migration option and the Download button for sources are removed. Update checks and installs are unchanged.'},
+   ]},
   {version:'2.7.1',date:'2026-12-10',title:'Stable scrolling',
    summary:'Keep your place when scrolling past sections on the Home page.',
    items:[

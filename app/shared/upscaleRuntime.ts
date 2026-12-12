@@ -27,7 +27,7 @@ export function shaderConfig(options: UpscaleSettings, enlarge = true, inputHeig
 /** Filters the existing decoded element. Keeps its audio and media clock authoritative. */
 export function attachAnime4K(video: HTMLVideoElement, canvas: HTMLCanvasElement, options: UpscaleSettings, report: (state: UpscaleStatus) => void, fitToSurface = false): () => void {
   let stopped=false,handle=0,engine:ImageUpscaler|null=null;
-  let dimensions='',inputDimensions='',lighter=false,lateFrames=0;
+  let dimensions='',inputDimensions='',lighter=false,tuned=false,lateFrames=0;
   let gl: WebGLRenderingContext | null = null, max = 0;
   let cssWidth = 0, cssHeight = 0;
   const measure = () => {
@@ -55,10 +55,11 @@ export function attachAnime4K(video: HTMLVideoElement, canvas: HTMLCanvasElement
     if(video.readyState>=2&&video.videoWidth){
       const mediaTime=metadata?.mediaTime??video.currentTime;
       try{
+        // Never render more pixels than the display (or the visible surface) can show.
         const surface = observer ? {
           width: Math.floor(cssWidth * window.devicePixelRatio),
           height: Math.floor(cssHeight * window.devicePixelRatio),
-        } : undefined;
+        } : { width: window.screen.width * window.devicePixelRatio, height: window.screen.height * window.devicePixelRatio };
         if (surface && (!surface.width || !surface.height)) {
           if (engine) {
             disposeEngine();
@@ -78,6 +79,8 @@ export function attachAnime4K(video: HTMLVideoElement, canvas: HTMLCanvasElement
         }
         const size=upscaleSize(video.videoWidth,video.videoHeight,max,surface);
         if(!size){schedule();return;}
+        // Start 1440p+ targets on the lighter shaders; a heavy start would only miss its first frames and fall back.
+        if(!tuned){tuned=true;lighter=size.width*size.height>2560*1440;}
         // The pinned CNN shaders only enlarge when both target axes exceed 1.2×.
         const enlarge=fitToSurface
           ? size.width / video.videoWidth > 1.2 && size.height / video.videoHeight > 1.2

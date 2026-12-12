@@ -36,7 +36,7 @@
   --bg: #101424; --bg-2: #181e33; --surface: #222941; --surface-2: #2c3651; --surface-3: #384365; --surface-hover: #424f76;
   --text: #fff7de; --text-2: #d6def5; --text-3: #b3bfdf; --line: #d6def529; --line-2: #d6def548;
   --accent: #ffd680; --accent-2: #fbebc2; --accent-ink: #352510; --accent-soft: #ffd68026; --accent-glow: #ffd68040;
-  --pm-b: #a69dfd; --pm-c: #ffcf7a; --av2-page-wash: radial-gradient(ellipse at top right, #7461db45, transparent 60%);
+  --pm-b: #8fe3b0; --pm-c: #ffb3d1; --av2-page-wash: radial-gradient(ellipse at top right, #7461db45, transparent 60%), radial-gradient(ellipse at bottom left, #8fe3b01f, transparent 55%);
   color-scheme: dark;
 }
 
@@ -67,27 +67,77 @@ html { overflow: clip; }
 }
 .main, [data-style] .main, [data-desktop-theme='midnight'][data-style] .main, [data-accent='festival'] .main { background: transparent !important; }
 
-/* One clipped layer gives the Holiday theme snowfall without per-flake elements. */
+/* Holiday: snow itself is drawn by vfx.ts (setSeason). Here the window frame freezes: one static frost layer,
+   icy edges on cards and buttons, and no animation to pay for. */
 [data-seasonal-theme='holiday'] .app::after {
   content: '';
   position: absolute;
-  inset: var(--topbar) 0 auto;
-  height: min(360px, 45dvh);
+  inset: 0;
   z-index: 2;
   pointer-events: none;
-  opacity: 0.65;
+  box-shadow: inset 0 0 0 1px #e8f7ff55, inset 0 0 44px 2px #bfe6ff38;
   background:
-    radial-gradient(circle at 15px 14px, #fff9e8dc 1.2px, transparent 2px) 0 0 / 53px 42px,
-    radial-gradient(circle at 30px 55px, #fff9e8a6 1px, transparent 1.8px) 13px 0 / 83px 84px,
-    radial-gradient(circle at 48px 24px, #fff9e8e6 1.8px, transparent 2.8px) -16px 15px / 131px 84px;
-  mask-image: linear-gradient(transparent, #000 35%, #0009 65%, transparent);
-  animation: holiday-snow 18s linear infinite;
+    radial-gradient(120px 90px at 0 0, #e8f7ff4d, transparent 70%),
+    radial-gradient(120px 90px at 100% 0, #e8f7ff4d, transparent 70%),
+    radial-gradient(160px 70px at 0 100%, #e8f7ff40, transparent 70%),
+    radial-gradient(160px 70px at 100% 100%, #e8f7ff40, transparent 70%),
+    linear-gradient(#bfe6ff26, transparent 56px) top / 100% 56px no-repeat;
 }
-@keyframes holiday-snow { from { transform: translateY(-84px); } }
-[data-window-hidden='true'] .app::after { animation-play-state: paused; }
+[data-seasonal-theme='holiday'] :is(.mcard-poster, .card, .ep-row, .hovercard, .btn:not(.primary)) {
+  box-shadow: inset 0 1px 0 #e8f7ff8c, 0 0 0 1px #bfe6ff24;
+}
+[data-seasonal-theme='holiday'] :is(.mcard:hover .mcard-poster, .card:hover, .btn:hover) { box-shadow: inset 0 1px 0 #fff, 0 0 18px -4px #bfe6ff88; }
 [data-seasonal-theme='holiday'] .app:has(.watch, .screen > .player)::after { display: none; }
-[data-motion='reduce'][data-seasonal-theme='holiday'] .app::after { animation: none; }
-@media (prefers-reduced-motion: reduce) { [data-seasonal-theme='holiday'] .app::after { animation: none; } }
+
+/* Holiday snow caps. They are pseudo-elements, so they follow hover lift, skew and stacking of their card or
+   button and never clip or float. The tile is irregular and offset per sibling so caps do not repeat. They grow
+   in 16 steps over four minutes (one root animation, a handful of style updates) up to a fixed height. */
+@property --snow-level { syntax: '<number>'; inherits: true; initial-value: 1; }
+@keyframes snow-build { from { --snow-level: 0.35; } }
+[data-seasonal-theme='holiday'] {
+  --snow-cap: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='18' viewBox='0 0 64 18'><g transform='translate(0 1.6)'><path fill='rgb(156,200,242)' d='M0 13V11Q3 8 7 9Q10 3 17 5Q21 0 28 3Q32 2 36 6Q42 1 50 4Q55 3 58 8Q61 6 64 11V13Z'/></g><path fill='white' d='M0 13V11Q3 8 7 9Q10 3 17 5Q21 0 28 3Q32 2 36 6Q42 1 50 4Q55 3 58 8Q61 6 64 11V13Z'/><g fill='white'><rect x='13' y='10' width='4' height='7' rx='2'/><rect x='40' y='10' width='4' height='5' rx='2'/><rect x='57' y='10' width='3' height='4' rx='1.5'/></g></svg>");
+  animation: snow-build 240s steps(16, end) both;
+}
+[data-seasonal-theme='holiday'] :is(.mcard, .cta, .btn.primary, .hovercard .btn, .desktop-search-detail .btn) { position: relative; }
+[data-seasonal-theme='holiday'] :is(.cta, .btn.primary, .hovercard .btn, .desktop-search-detail .btn) { overflow: clip; overflow-clip-margin: 12px; }
+[data-seasonal-theme='holiday'] :is(.mcard, .cta, .btn.primary, .hovercard .btn, .desktop-search-detail .btn)::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  left: -3px;
+  right: -3px;
+  top: -8px;
+  height: 14px;
+  pointer-events: none;
+  background: var(--snow-cap) 0 0 / 48px 14px repeat-x;
+  transform: scaleY(var(--snow-level));
+  transform-origin: 50% 8px;
+}
+[data-seasonal-theme='holiday'] .mcard::before { top: -10px; height: 18px; background-size: 64px 18px; transform-origin: 50% 10px; }
+[data-seasonal-theme='holiday'] :is(.mcard, .cta, .btn.primary):nth-child(3n + 2)::before { background-position-x: -19px; }
+[data-seasonal-theme='holiday'] :is(.mcard, .cta, .btn.primary):nth-child(3n)::before { background-position-x: -41px; }
+[data-seasonal-theme='holiday'] :is(.mcard, .cta, .btn.primary):nth-child(4n + 1)::before { scale: -1 1; }
+[data-motion='reduce'][data-seasonal-theme='holiday'] { animation: none; }
+@media (prefers-reduced-motion: reduce) { [data-seasonal-theme='holiday'] { animation: none; } }
+
+/* Holiday frost: an ice-fern crystal grows in two corners of every poster (drawn once, no per-frame cost). */
+[data-seasonal-theme='holiday'] {
+  --frost-a: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120' fill='none' stroke='white' stroke-linecap='round'><g stroke-width='1.5'><path d='M4 116 L72 48 M28 92 l15 -2 M28 92 l2 -15 M42 78 l17 -3 M42 78 l3 -17 M56 64 l15 -2 M56 64 l3 -15 M16 104 l10 -1 M16 104 l1 -10 M72 48 L102 18 M86 34 l11 -1 M86 34 l1 -11 M96 56 l-1 -20 M10 60 l22 22 M20 52 l9 1 M20 52 l1 9'/></g><g stroke-width='.8'><path d='M34 86 l8 -8 M48 72 l9 -9 M62 58 l7 -7'/></g></svg>");
+  --frost-b: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120' fill='none' stroke='white' stroke-linecap='round' transform='rotate(180 60 60)'><g stroke-width='1.5'><path d='M4 116 L72 48 M28 92 l15 -2 M28 92 l2 -15 M42 78 l17 -3 M42 78 l3 -17 M56 64 l15 -2 M56 64 l3 -15 M16 104 l10 -1 M16 104 l1 -10 M72 48 L102 18 M86 34 l11 -1 M86 34 l1 -11 M96 56 l-1 -20 M10 60 l22 22 M20 52 l9 1 M20 52 l1 9'/></g><g stroke-width='.8'><path d='M34 86 l8 -8 M48 72 l9 -9 M62 58 l7 -7'/></g></svg>");
+}
+[data-seasonal-theme='holiday'] .mcard-poster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.6;
+  background: var(--frost-a) top left / 52% auto no-repeat, var(--frost-b) bottom right / 44% auto no-repeat;
+  -webkit-mask-image: linear-gradient(135deg, #000 45%, transparent 75%), linear-gradient(315deg, #000 40%, transparent 70%);
+  mask-image: linear-gradient(135deg, #000 45%, transparent 75%), linear-gradient(315deg, #000 40%, transparent 70%);
+  mask-composite: add;
+}
+
 
 /* ---------------------------------------------------------------- brand */
 .topbar .brand { flex: 0 0 auto; }
@@ -159,11 +209,18 @@ html { overflow: clip; }
   transition: border-color 0.25s, box-shadow 0.3s, transform 0.3s var(--pm-ease);
 }
 .card:hover { border-color: color-mix(in srgb, var(--accent) 38%, var(--line-2)); }
-.mcard { transition: transform 0.35s var(--pm-ease), filter 0.25s; }
+/* A poster card is just poster + caption: no frame, fill or outline around the pair. The poster carries the
+   border, hover ring and keyboard focus ring, and the caption lines up with the poster's left edge. */
+.mcard { transition: transform 0.35s var(--pm-ease), filter 0.25s; background: none; box-shadow: none; border: 0; border-radius: 0; padding: 0; outline: none; }
+.mcard:focus-visible .mcard-poster { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.mcard-title, .mcard-meta { padding-inline: 2px; }
+/* Badges sit on artwork of any brightness, so they get a solid dark backing instead of a see-through tint. */
+.mcard-poster .chip { background: rgb(8 9 12 / 0.8); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.mcard-poster .chip.accent { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
 .mcard:is(:hover, :focus-visible) { z-index: 2; }
 .mcard:hover { transform: translateY(-5px) scale(1.025); }
-.mcard-poster { border-radius: var(--radius-lg); transition: box-shadow 0.3s, border-color 0.3s; box-shadow: 0 10px 26px -16px #000c; }
-.mcard:hover .mcard-poster { box-shadow: 0 18px 38px -14px var(--accent-glow), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.mcard-poster { border-radius: var(--radius-lg); transition: box-shadow 0.3s, border-color 0.3s; box-shadow: 0 10px 26px -16px #000c, 0 0 0 1px var(--line-2); }
+.mcard:hover .mcard-poster { box-shadow: 0 18px 38px -14px var(--accent-glow), 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
 .mcard-poster::after {
   content: '';
   position: absolute;

@@ -2,6 +2,15 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.8.0 Windows · 2026-12-12
+
+- Holiday theme: snow settles in capped drifts on the bottom edge and on card and button tops, with a frosted window frame.
+- New Year theme: fireworks, firecracker strings, lightning and spring petals on one low-resolution layer.
+- Quantum Audio: 8D orbiting ambience with centred dialogue and a presence lift for headphones.
+- Clean poster cards (single border, hover and focus ring on the poster) and readable badges.
+- Lighter Anime4K start for 1440p+ targets, capped to the display; better episode forecast cadence.
+- Remove the AniVerse2 migration option and the source Download button; dependency security updates.
+
 ## 2.7.1 Windows · 2026-12-10
 
 - Keep page sections at a stable height so the page no longer jumps down while you scroll up.

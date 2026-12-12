@@ -265,19 +265,37 @@ fn cadence(recent: &[Slot], next: Slot) -> i64 {
                 .then_some(difference)
         })
         .collect();
-    if deltas.len() < 2 {
-        return WEEK;
-    }
     deltas.sort_unstable();
-    let median = deltas[(deltas.len() - 1) / 2];
-    if deltas
-        .iter()
-        .filter(|delta| (*delta - median).abs() <= 3600)
-        .count()
-        >= 2
-    {
-        median
-    } else {
-        WEEK
+    let median = deltas.get((deltas.len().max(1) - 1) / 2).copied().unwrap_or(WEEK);
+    let agreeing = deltas.iter().filter(|delta| (*delta - median).abs() <= 3600).count();
+    // One clean gap is enough when it matches a usual cadence (daily, weekly, fortnightly) to within 6 hours.
+    let usual = [DAY, WEEK, 2 * WEEK].into_iter().find(|usual| (median - usual).abs() <= 6 * 3600);
+    match (agreeing, usual) {
+        (2.., _) => median,
+        (1, Some(usual)) => usual,
+        _ => WEEK,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AT: i64 = 1_800_000_000;
+    fn slot(episode: u32, airing_at: i64) -> Slot {
+        Slot { episode, airing_at }
+    }
+
+    #[test]
+    fn single_daily_gap_sets_the_cadence_and_odd_gaps_fall_back_to_weekly() {
+        assert_eq!(cadence(&[slot(1, AT - DAY)], slot(2, AT)), DAY);
+        assert_eq!(cadence(&[slot(1, AT - 5 * DAY)], slot(2, AT)), WEEK);
+        assert_eq!(cadence(&[], slot(2, AT)), WEEK);
+    }
+
+    #[test]
+    fn repeated_gaps_win_over_a_one_off_break() {
+        let recent = [slot(1, AT - 31 * DAY), slot(2, AT - 24 * DAY), slot(3, AT - 10 * DAY), slot(4, AT - 3 * DAY)];
+        assert_eq!(cadence(&recent, slot(5, AT + 4 * DAY)), WEEK);
     }
 }
