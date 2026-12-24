@@ -31,3 +31,15 @@
 | AV-260-03 | VLC cutoff and start position on the original source and a second LAN device. | Still open. VLC is not installed on this PC, so only the local-file stream check (HTTP 206 range, revoked on leaving) ran. |
 
 Not covered: real second-device VLC playback, audio by ear (8D orbit is verified by a DSP test of ear balance, not listening), live provider playback and the installer update path.
+
+# AniVerse 2.9.0 QA
+
+| ID | Reproduction and cause | Result |
+| --- | --- | --- |
+| AV-290-01 | Back stayed disabled after opening pages: React Compiler cached the history position. | Fixed. The position is read per navigation and the 2.9.0 run checks Back and Forward. |
+| AV-290-02 | Words such as `constructor:` in search matched built-in object properties. | Fixed with own-property checks and a unit test. |
+| AV-290-03 | Switching pages was slower with the companion on screen. | She loads when the app is idle and pauses while a page opens. |
+| AV-290-04 | The 2.6.0 matrix waited for the companion's canvas instead of the effects canvas. | Test selector corrected. |
+| AV-290-05 | aniverse-electron-search-browser, aniverse-electron-appearance, website-mirror and fonts fail with the same messages in a clean 2.8.0 build. | Not regressions; still open. |
+
+Not covered: audio by ear, live provider playback, second-device casting and the installer update path.

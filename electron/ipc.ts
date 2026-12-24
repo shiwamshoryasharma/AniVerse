@@ -243,7 +243,7 @@ export const schemas: { [M in RpcMethod]: z.ZodType<RpcContract[M][0]> } = {
   'vlc.ready': z.object({ ticket: z.uuid() }).strict(),
   'vlc.stop': z.object({ id: z.uuid() }).strict(),
 
-  'player.quantum': z.object({ webContentsId: id, action: z.enum(['enable', 'off', 'level', 'status']), intensity: z.number().finite().min(0).max(1).optional() }).strict(),
+  'player.quantum': z.object({ webContentsId: id, action: z.enum(['enable', 'off', 'level', 'status']), intensity: z.number().finite().min(0).max(1).optional(), headphones: z.boolean().optional() }).strict(),
   'sources.hoverAudio': z.object({ sourceId: text(200).min(1), mediaId: id }).strict(),
 
   'cast.mirrorPrepare': z.object({ webContentsId: id, deviceId: text(200).min(1), title: text(300), upscale: z.boolean() }),

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { RustWebParser } from '../../app/core/sources/webParser';
-import {expect,it} from 'vitest';
+import {describe,expect,it} from 'vitest';
 import {broaderSearch,discoveryScore} from '../../app/core/metadata/search';
 const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 import type { MediaCard } from '../../app/shared/types';
-import { rankSuggestions } from '../../frontend/src/lib/searchDiscovery';
+import { localMatches, parseSearch, rankSuggestions } from '../../frontend/src/lib/searchDiscovery';
 
 it('ranks shared recommendations above genre-only matches and fills with eligible trending titles', () => {
   const card = (id: number, genres: string[], extra: Partial<MediaCard> = {}) => ({ id, genres, ...extra }) as MediaCard;
@@ -53,4 +53,23 @@ it('merges broader catalogue results instead of depending on a single source or 
   const results=await client.search('cowboy beebop');
   expect(queries).toEqual(['cowboy beebop','cowboy']);expect(results.map(r=>r.id)).toEqual([1,2]);
  }finally{store.close();}
+});
+
+describe('search filters', () => {
+  const known = { genres: ['Action', 'Horror', 'Romance', 'Slice of Life'], tags: ['Isekai', 'Time Travel'] };
+  const parse = (text: string) => Object.fromEntries(parseSearch(text, known));
+  it('maps operators, tags and exclusions to Browse filters', () => {
+    expect(parse('#isekai genre:romance -genre:horror year:2024 score:>80 eps:<13 format:movie status:airing sort:new blade'))
+      .toEqual({ tags: 'Isekai', genres: 'Romance', exclude: 'Horror', year: '2024', score: '80', maxEp: '12', formats: 'MOVIE', status: 'RELEASING', sort: 'START_DATE_DESC', search: 'blade' });
+    expect(parse('tag:"time travel" #slice-of-life #ACTION score:8.5 eps:12-26')).toEqual({ tags: 'Time Travel', genres: 'Slice of Life,Action', score: '85', minEp: '12', maxEp: '26' });
+    expect(parse('eps:>24')).toEqual({ minEp: '25' });
+  });
+  it('keeps ordinary titles and unknown filters as the title', () => {
+    for (const title of ['Re:Zero', 'Steins;Gate', 'Fate/stay night: Heaven', '86 -Eighty-Six-', '#unknown', 'year:soon', 'constructor:constructor', 'sort:constructor']) expect(parse(title)).toEqual({ search: title });
+    expect(Object.fromEntries(parseSearch('#isekai', undefined))).toEqual({ search: '#isekai' });
+  });
+  it('finds loaded titles instantly, best match first and without repeats', () => {
+    const cards = [[1, 'Other'], [2, 'Frieren'], [2, 'Frieren'], [3, 'Naruto']].map(([id, english]) => ({ id, title: { english, romaji: null, native: null } })) as MediaCard[];
+    expect(localMatches('friern', cards).map(({ id }) => id)).toEqual([2]);
+  });
 });

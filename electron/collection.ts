@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { Store } from '../app/core/db/store';
 import { AppError } from '../app/core/util';
 import type { MediaSnapshot } from '../app/shared/types';
-import { parseLocalFilename, type LocalMedia } from '../app/shared/workspace';
+import type { LocalMedia } from '../app/shared/workspace';
+import type { RustWebParser } from '../app/core/sources/webParser';
 import type { MediaProtocols } from './media';
 
 const VIDEO = /\.(mp4|m4v|mkv|webm|mov)$/i;
@@ -18,6 +19,7 @@ export class LocalCollection {
     private store: Store,
     private protocols: MediaProtocols,
     private window: () => BrowserWindow | null,
+    private parser: Pick<RustWebParser, 'localFilename'>,
   ) {}
   list(): LocalMedia[] {
     return (this.store.db.prepare('SELECT * FROM local_media ORDER BY missing ASC,name COLLATE NOCASE LIMIT 2000').all() as Record<string, unknown>[]).map(
@@ -75,7 +77,7 @@ export class LocalCollection {
                 skipped++;
                 continue;
               }
-              const parsed = parseLocalFilename(entry.name);
+              const parsed = this.parser.localFilename(entry.name);
               this.store.db
                 .prepare(
                   'INSERT INTO local_media(path,name,bytes,query,episode,missing) VALUES(?,?,?,?,?,0) ON CONFLICT(path) DO UPDATE SET bytes=excluded.bytes,missing=0',

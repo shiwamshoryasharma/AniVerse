@@ -1,5 +1,4 @@
-import type { CSSProperties } from 'react';
-import { TagChip, tagHue } from '../components/TagChip';
+import { TagChip } from '../components/TagChip';
 import { CalendarClock, Check, ExternalLink, Heart, Play, Star, TvMinimalPlay } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -88,9 +87,7 @@ function Details({ media }: { media: MediaDetails }) {
             <div className="details-alt selectable">{[media.title.romaji !== title ? media.title.romaji : null, media.title.native].filter(Boolean).join(' · ')}</div>
             <div className="row wrap" style={{ marginBottom: 16 }}>
               {media.genres.map((g) => (
-                <button key={g} className="chip tag" style={{ '--tag-h': tagHue(g) } as CSSProperties} onClick={() => navigate(`/browse?genres=${encodeURIComponent(g)}`)}>
-                  {g}
-                </button>
+                <TagChip key={g} name={g} />
               ))}
             </div>
             <div className="row wrap" style={{ gap: 14 }}><PrivateTitleButton mediaId={media.id}/>
@@ -194,7 +191,7 @@ function Details({ media }: { media: MediaDetails }) {
                   .slice(0, 16)
                   .map((t) => (
                     <span key={t.name} title={`${t.rank}% relevance`}>
-                      <TagChip name={t.name} />
+                      <TagChip name={t.name} kind="tags" />
                     </span>
                   ))}
               </div>

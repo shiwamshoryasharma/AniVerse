@@ -68,6 +68,10 @@ The Rust module in `native/web-parser` builds search queries, reads catalogue an
 
 The renderer only sees a loader and status lines; the site's URL bar is hidden. Optional per-site hints live in `config/site-recipes.json` (search URL, selectors, `cacheLinks`). `test/e2e/site-survey.mjs` measures every configured site.
 
+## 3D companion
+
+`scripts/make-chibi.py` builds the model in Blender and exports `frontend/src/assets/chibi.glb`; its checks (triangle budget, separated limbs, weights) stop a bad export. `scripts/review-chibi.mjs` renders a review sheet of silhouettes, views, parts and poses. In the app, `chibi3d.ts` draws the model with three.js, `chibiMind.ts` holds her mood and chooses what she does, and `Mascot.tsx` handles movement and touch. Her memory is one `localStorage` entry and nothing is sent online.
+
 ## Casting
 
 `electron/cast/` implements a minimal CASTV2 sender (TLS + protobuf framing), mDNS discovery (`_googlecast._tcp`) and a session service. The Default Media Receiver consumes native media URLs or a token-protected LAN HLS stream. Local files can be cast directly or processed with embedded Anime4K/FFmpeg. `PlayerCapture` brokers single-use grants for an owned source webContents; `WebsiteMirror` consumes its TV-mirroring grant, including only that view’s audio; renderer MediaRecorder chunks pass through validated ordered/bounded IPC into the embedded encoder. Standard mirroring uses H.264 1080p; optional Anime4K uses HEVC 4K. This does not extract website stream URLs or capture the desktop. Navigation/exit/stop revoke the grant and stop encoder/server work.

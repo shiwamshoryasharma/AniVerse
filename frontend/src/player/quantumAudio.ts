@@ -1,6 +1,6 @@
 type QuantumGraph = {
   readonly active: boolean;
-  setIntensity(value: number): void;
+  setIntensity(value: number, headphones: boolean): void;
   close(): void;
 };
 
@@ -44,7 +44,8 @@ export async function openQuantumAudio(video: HTMLVideoElement, expectedUrl: str
       processorOptions: { module },
     });
     const level = effect.parameters.get('intensity');
-    if (!level) throw new Error('Quantum Audio is not ready.');
+    const headphones = effect.parameters.get('headphones');
+    if (!level || !headphones) throw new Error('Quantum Audio is not ready.');
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => done(new Error('Quantum Audio did not start.')), 1800);
       const ready = (event: MessageEvent) => { if (event.data === 'ready') done(); };
@@ -81,7 +82,7 @@ export async function openQuantumAudio(video: HTMLVideoElement, expectedUrl: str
     effect.addEventListener('processorerror', dry, { once: true });
     return {
       active: true,
-      setIntensity(value) { level.setValueAtTime(value, context.currentTime); },
+      setIntensity(value, on) { level.setValueAtTime(value, context.currentTime); headphones.setValueAtTime(Number(on), context.currentTime); },
       close() {
         video.removeEventListener('seeking', reset);
         video.removeEventListener('play', resume);
@@ -115,4 +116,12 @@ export function initialQuantumIntensity() {
 
 export function saveQuantumIntensity(value: number) {
   try { localStorage.setItem(intensityKey, String(value)); } catch { /* Optional preference. */ }
+}
+
+const headphonesKey = 'aniverse2.quantum-headphones';
+export function initialQuantumHeadphones() {
+  try { return localStorage.getItem(headphonesKey) === '1'; } catch { return false; }
+}
+export function saveQuantumHeadphones(on: boolean) {
+  try { localStorage.setItem(headphonesKey, on ? '1' : '0'); } catch { /* Optional preference. */ }
 }

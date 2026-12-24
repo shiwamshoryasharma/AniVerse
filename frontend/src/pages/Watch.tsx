@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useCallback,useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { TagChip } from '../components/TagChip';
 import { usePrivacy, useWatchSources } from '../lib/privacy';
 import { PrivateTitleButton } from '../components/Privacy';
 import { SourceFallback, shouldFallback } from '../../../app/shared/sourceFallback';
@@ -685,9 +686,7 @@ function Watch({ media, sources, episode }: { media: MediaDetails; sources: Sour
                 <span className="chip">{statusLabel(media.status)}</span>
                 {media.score && <span className="chip">★ {(media.score / 10).toFixed(1)}</span>}
                 {media.genres.slice(0, 4).map((g) => (
-                  <span key={g} className="chip">
-                    {g}
-                  </span>
+                  <TagChip key={g} name={g} />
                 ))}
               </div>
               <SpoilerGuard key={media.id} label="Synopsis"><p className="muted clamp-3 selectable" style={{ margin: 0 }}>{media.description}</p></SpoilerGuard>

@@ -323,3 +323,39 @@ fn ambience_orbits_the_head_so_ear_balance_changes_over_time() {
     let (min, max) = balance.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
     assert!(max - min > 0.05, "ear balance never moved: {balance:?}");
 }
+
+#[test]
+fn headphone_mode_circles_a_centred_voice_and_keeps_the_bass_light_and_centred() {
+    let render = |headphones: bool, hz: f32| {
+        let mut dsp = Dsp::new(RATE).unwrap();
+        dsp.set_headphones(headphones);
+        let (mut output, mut input) = ([[0.0; MAX_FRAMES]; 2], SILENT);
+        let mut ears = Vec::new();
+        for second in 0..9 {
+            let mut level = [0.0; 2];
+            for block in 0..375 {
+                for i in 0..MAX_FRAMES {
+                    let value = 0.2 * tone(hz, 0.0, (second * 375 + block) * MAX_FRAMES + i);
+                    (input[0][i], input[1][i]) = (value, value);
+                }
+                assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
+                assert!(output.iter().flatten().all(|v| v.is_finite() && v.abs() <= 1.0));
+                level[0] += rms(&output[0]) / 375.0;
+                level[1] += rms(&output[1]) / 375.0;
+            }
+            ears.push(level);
+        }
+        ears
+    };
+    let dry = 0.2 * CENTER;
+    let voice = render(true, 1_000.0);
+    assert!(voice.iter().any(|[l, r]| l > &(1.8 * r)) && voice.iter().any(|[l, r]| r > &(1.8 * l)), "{voice:?}");
+    assert!(voice.iter().all(|[l, r]| (0.9 * dry..2.2 * dry).contains(&l.max(*r))), "{voice:?} dry {dry}");
+    let still = render(false, 1_000.0);
+    assert!(still.iter().all(|[l, r]| (l / r).max(r / l) < 1.6), "{still:?}");
+    let (light, full) = (render(true, 50.0), render(false, 50.0));
+    for ([l, r], [plain, _]) in light.iter().zip(&full) {
+        assert!((l / r - 1.0).abs() < 0.25, "bass moved: {l} {r}");
+        assert!(*l < 0.95 * plain && *l > 0.8 * dry, "bass {l}, surround {plain}, dry {dry}");
+    }
+}

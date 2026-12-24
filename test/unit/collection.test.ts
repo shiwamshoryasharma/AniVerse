@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { Store } from '../../app/core/db/store';
 import { LocalCollection } from '../../electron/collection';
 import type { MediaProtocols } from '../../electron/media';
@@ -14,7 +16,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(base, 'run-'));
   store = new Store(':memory:');
   grant.mockClear();
-  collection = new LocalCollection(store, { grantFile: grant } as unknown as MediaProtocols, () => null);
+  collection = new LocalCollection(store, { grantFile: grant } as unknown as MediaProtocols, () => null, new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm')));
   mocked.choose.mockResolvedValue({ canceled: false, filePaths: [root] });
 });
 afterEach(async () => {

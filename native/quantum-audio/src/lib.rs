@@ -153,6 +153,11 @@ pub struct Dsp {
     orbit_step: [f32; 2],
     presence_alpha: f32,
     presence: f32,
+    // 8D headphone mode: target, 20 ms ramp and the per-ear tone of the orbiting mix.
+    headphones: bool,
+    spatial: f32,
+    orbit_low: [f32; 2],
+    head_delay: f32,
 }
 
 impl Dsp {
@@ -205,10 +210,19 @@ impl Dsp {
             },
             presence_alpha: alpha(1_800.0),
             presence: 0.0,
+            headphones: false,
+            spatial: 0.0,
+            orbit_low: [0.0; 2],
+            head_delay: (0.000_65 * rate).min((HISTORY - 2) as f32),
         })
     }
 
+    pub fn set_headphones(&mut self, on: bool) {
+        self.headphones = on;
+    }
+
     pub fn reset(&mut self) {
+        self.orbit_low = [0.0; 2];
         self.history.fill([0.0; HISTORY]);
         self.shadow.fill(0.0);
         self.shelf.fill(0.0);
@@ -270,6 +284,8 @@ impl Dsp {
                 self.mix + delta.clamp(-self.mix_step, self.mix_step)
             };
             let enabled = self.mix > 0.0;
+            let delta = f32::from(u8::from(self.headphones)) - self.spatial;
+            self.spatial += delta.clamp(-self.mix_step, self.mix_step);
             let (dry, wet) = match channels {
                 1 if enabled => {
                     let mono = finite(input[0][frame]);
@@ -291,7 +307,7 @@ impl Dsp {
             self.cursor = (self.cursor + 1) & (HISTORY - 1);
             for ear in 0..2 {
                 self.shelf[ear] += self.shelf_alpha * (wet[ear] - self.shelf[ear]);
-                let enhanced = soft_limit(wet[ear] + LOW_SHELF_GAIN * self.shelf[ear]);
+                let enhanced = soft_limit(wet[ear] + LOW_SHELF_GAIN * (1.0 - 0.6 * self.spatial) * self.shelf[ear]);
                 output[ear][frame] = (1.0 - self.mix) * dry[ear] + self.mix * enhanced;
             }
         }
@@ -340,17 +356,38 @@ impl Dsp {
         self.orbit = [c * n, s * n];
         let [sl, sr, bl, br] = ORBIT_AZIMUTH.map(|[x, y]| 1.4 * (0.6 + 0.4 * (c * x + s * y)));
         let bed = [
-            left - 0.35 * mid,
-            right - 0.35 * mid,
-            0.62 * mid,
+            left - (0.35 + 0.55 * self.spatial) * mid,
+            right - (0.35 + 0.55 * self.spatial) * mid,
+            0.62 * (1.0 - self.spatial) * mid,
             0.6 * self.bass,
             0.57 * bl * self.rear_low[0],
             -0.57 * br * self.rear_low[1],
             0.5 * sl * side_left + 0.25 * air,
             -0.5 * sr * side_right + 0.25 * air,
         ];
-        let (_, wet) = self.bed(&bed, &SURROUND_BACK, true, mid);
+        let (_, mut wet) = self.bed(&bed, &SURROUND_BACK, true, mid);
+        if self.spatial > 0.0 {
+            let circling = self.circle(mid - self.bass);
+            for ear in 0..2 {
+                wet[ear] += self.spatial * (1.25 * circling[ear] + 0.95 * self.bass);
+            }
+        }
         ([left, right], wet)
+    }
+
+    /// 8D headphones: the mix above the bass circles the head by level, arrival time
+    /// and tone (duller at the far ear and behind). Bass stays centred, light and tight.
+    fn circle(&mut self, body: f32) -> [f32; 2] {
+        let [front, right] = self.orbit;
+        // Channel 2 is the centre speaker in the stereo bed, which never reads history.
+        self.history[2][self.cursor] = body;
+        std::array::from_fn(|ear| {
+            let far = if ear == 0 { right } else { -right }.max(0.0);
+            let value = Tap::new(far * self.head_delay, 1.0).read(&self.history[2], self.cursor);
+            self.orbit_low[ear] += self.shadow_alpha[0] * (value - self.orbit_low[ear]);
+            let bright = (1.0 - 0.65 * far) * (1.0 - 0.35 * (-front).max(0.0));
+            (1.0 - 0.6 * far) * (self.orbit_low[ear] + bright * (value - self.orbit_low[ear]))
+        })
     }
 
     fn multichannel(

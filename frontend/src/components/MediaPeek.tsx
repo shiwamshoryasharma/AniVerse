@@ -26,7 +26,7 @@ export function MediaPeek({ media, lang, spoilerShield, go }: {
         {media.isAdult && <span className="chip err">18+</span>}
       </div>
       {media.genres.length > 0 && <div className="row wrap" style={{ gap: 5 }}>
-        {media.genres.slice(0, 5).map(genre => <TagChip key={genre} name={genre} />)}
+        {media.genres.slice(0, 5).map(genre => <TagChip key={genre} name={genre} go={go} />)}
       </div>}
       <dl>
         <dt>Episodes</dt>

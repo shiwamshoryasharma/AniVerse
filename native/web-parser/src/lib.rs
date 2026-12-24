@@ -1,7 +1,9 @@
 mod html;
+mod library;
 mod metadata;
 mod navigation;
 mod source_session;
+mod text;
 mod xml;
 
 use std::{cell::RefCell, str};
@@ -17,7 +19,7 @@ thread_local! {
 
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    4
+    5
 }
 
 #[no_mangle]
@@ -72,6 +74,12 @@ pub extern "C" fn parse_document(operation: u32, base_length: usize) -> usize {
             11 => serde_json::to_vec(&metadata::details(serde_json::from_str(document).ok()?)),
             12 => serde_json::to_vec(&metadata::search(serde_json::from_str(document).ok()?)),
             13 => serde_json::to_vec(&metadata::forecast(serde_json::from_str(document).ok()?)),
+            14 => serde_json::to_vec(&text::videos(serde_json::from_str(document).ok()?)),
+            15 => serde_json::to_vec(&text::comment(serde_json::from_str(document).ok()?)),
+            16 => serde_json::to_vec(&text::thread(serde_json::from_str(document).ok()?)),
+            17 => serde_json::to_vec(&text::local_file(document)),
+            18 => serde_json::to_vec(&library::reconcile(serde_json::from_str(document).ok()?)),
+            19 => serde_json::to_vec(&library::plan(serde_json::from_str(document).ok()?)),
             _ => return None,
         };
         result.ok().filter(|bytes| bytes.len() <= MAX_RESULT)

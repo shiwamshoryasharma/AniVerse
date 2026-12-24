@@ -11,8 +11,19 @@ export const appearanceThemes = [
   { id: 'wisteria', name: 'Wisteria', color: '#d7b2ff', surface: '#281f39', detail: 'Lavender glass and round controls' },
   { id: 'verdant', name: 'Verdant', color: '#84e7af', surface: '#162c2b', detail: 'Jade, moss and deep teal' },
   { id: 'nocturne', name: 'Nocturne', color: '#ff91bd', surface: '#261b2a', detail: 'Rose highlights on ink black' },
+  { id: 'sakura', name: 'Sakura Night', color: '#ffa8cf', surface: '#2d1a2b', detail: 'Cherry blossom on deep plum' },
+  { id: 'neon', name: 'Neo-Tokyo', color: '#ff5fd2', surface: '#17163a', detail: 'Magenta and cyan city lights' },
+  { id: 'sunset', name: 'Golden Hour', color: '#ffb45e', surface: '#2b2042', detail: 'Amber sun over violet hills' },
+  { id: 'abyss', name: 'Deep Sea', color: '#4fe3d0', surface: '#0d2a38', detail: 'Bioluminescent teal and coral' },
   { id: 'legacy', name: 'Original colours', color: '#ff7a1a', surface: '#151922', detail: 'Colours from the current layout' },
 ] as const;
+
+export const uiStyles = [
+  { id: 'depth', name: '3D depth', detail: 'Cards tilt with the pointer; buttons press in' },
+  { id: 'manga', name: 'Manga ink', detail: 'Bold outlines, hard shadows and halftone dots' },
+  { id: 'glass', name: 'Soft glass', detail: 'The earlier flat, glowing look' },
+] as const;
+export type UiStyle = (typeof uiStyles)[number]['id'];
 
 export const colourLayers = [
   { id: 'header', name: 'Header', token: '--bg-2', fallback: '#111a30' },
@@ -39,6 +50,8 @@ type LayerColours = Partial<Record<ColourLayer, string>>;
 
 const THEME_KEY = 'aniverse2.palette';
 const COLOUR_KEY = 'aniverse2.colours.v1';
+const STYLE_KEY = 'aniverse2.ui-style';
+const MASCOT_KEY = 'aniverse2.mascot';
 const DEFAULT_THEME: AppearanceTheme = isAniVerse2 ? 'ion' : 'legacy';
 
 function hex(value: unknown) {
@@ -141,7 +154,10 @@ function applyAppearance(theme: AppearanceTheme, colours: LayerColours) {
 const savedTheme = modernWindows ? read(THEME_KEY) : null;
 const activeTheme = appearanceThemes.find(theme => theme.id === savedTheme)?.id ??
   (modernWindows && read('aniverse.desktop-theme') === 'midnight' ? 'legacy' : DEFAULT_THEME);
-let state = { theme: activeTheme, colours: modernWindows ? storedColours() : {} as LayerColours };
+const savedStyle = modernWindows ? read(STYLE_KEY) : null;
+let state = { theme: activeTheme, colours: modernWindows ? storedColours() : {} as LayerColours,
+  style: uiStyles.find(style => style.id === savedStyle)?.id ?? 'depth' as UiStyle, mascot: read(MASCOT_KEY) !== 'off' };
+if (modernWindows) document.documentElement.dataset.uiStyle = state.style;
 applyAppearance(state.theme, state.colours);
 if (modernWindows) {
   const root = document.documentElement;
@@ -157,8 +173,19 @@ export function subscribeAppearance(listener: () => void) {
 }
 export function getAppearance() { return state; }
 function updateAppearance(theme: AppearanceTheme, colours: LayerColours) {
-  state = { theme, colours };
+  state = { ...state, theme, colours };
   applyAppearance(theme, colours);
+  for (const listener of listeners) listener();
+}
+export function selectUiStyle(style: UiStyle) {
+  save(STYLE_KEY, style);
+  document.documentElement.dataset.uiStyle = style;
+  state = { ...state, style };
+  for (const listener of listeners) listener();
+}
+export function showMascot(on: boolean) {
+  save(MASCOT_KEY, on ? 'on' : 'off');
+  state = { ...state, mascot: on };
   for (const listener of listeners) listener();
 }
 export function selectAppearanceTheme(theme: AppearanceTheme) {

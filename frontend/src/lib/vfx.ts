@@ -221,16 +221,77 @@ function slash(x: number, y: number, color: string) {
   });
 }
 
+/** Sakura petals that burst upward and flutter down. */
+export function bloom(x: number, y: number, color: string) {
+  const petals = Array.from({ length: 14 }, () => ({ angle: Math.random() * Math.PI * 2, reach: 30 + Math.random() * 60, radius: 4 + Math.random() * 4, spin: (Math.random() - 0.5) * 9 }));
+  add(1100, (ctx, t) => {
+    const e = easeOut(t);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = Math.min(1, (1 - t) * 1.8);
+    for (const petal of petals) {
+      ctx.save();
+      ctx.translate(x + Math.cos(petal.angle) * petal.reach * e + Math.sin(t * 7 + petal.spin) * 6, y + Math.sin(petal.angle) * petal.reach * e * 0.8 - 26 * e + 90 * t * t);
+      ctx.rotate(petal.angle + petal.spin * t);
+      ctx.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(t * 8 + petal.spin)));
+      ctx.beginPath();
+      ctx.moveTo(0, -petal.radius);
+      ctx.bezierCurveTo(petal.radius, -petal.radius * 0.6, petal.radius * 0.6, petal.radius * 0.8, 0, petal.radius);
+      ctx.bezierCurveTo(-petal.radius * 0.6, petal.radius * 0.8, -petal.radius, -petal.radius * 0.6, 0, -petal.radius);
+      ctx.fill();
+      ctx.restore();
+    }
+    return true;
+  });
+}
+
+/** Manga focus lines closing in from the window edges, for the big "watch" moments. */
+export function focusLines(x: number, y: number, color: string) {
+  const lines = Array.from({ length: 46 }, (_, index) => ({ angle: (index / 46) * Math.PI * 2 + Math.random() * 0.1, width: 0.006 + Math.random() * 0.018, start: 0.42 + Math.random() * 0.3 }));
+  const reach = Math.hypot(window.innerWidth, window.innerHeight);
+  add(420, (ctx, t) => {
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = Math.sin(t * Math.PI) * 0.5;
+    ctx.beginPath();
+    for (const { angle, width, start } of lines) {
+      const inner = reach * start * (1 - 0.35 * easeOut(t));
+      ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+      ctx.lineTo(Math.cos(angle - width) * reach, Math.sin(angle - width) * reach);
+      ctx.lineTo(Math.cos(angle + width) * reach, Math.sin(angle + width) * reach);
+    }
+    ctx.fill();
+    return true;
+  });
+}
+
+let tilted: HTMLElement | null = null;
+/** 3D depth style: the card under the pointer leans toward it and its highlight follows. */
+function tilt(event: PointerEvent) {
+  const card = document.documentElement.dataset.uiStyle === 'depth' && !reduced() ? target(event)?.closest<HTMLElement>('.mcard, .hero') ?? null : null;
+  if (tilted && tilted !== card) for (const name of ['--tx', '--ty']) tilted.style.removeProperty(name);
+  tilted = card;
+  if (!card) return;
+  const box = card.getBoundingClientRect();
+  card.style.setProperty('--tx', ((event.clientX - box.left) / box.width - 0.5).toFixed(3));
+  card.style.setProperty('--ty', ((event.clientY - box.top) / box.height - 0.5).toFixed(3));
+}
+
 function react(event: MouseEvent) {
   if (document.hidden || reduced()) return;
   const el = target(event);
-  const hit = el?.closest<HTMLElement>('.btn, .rail-item, .settings-nav button, .chip, .switch, .seg button, .tab, .gpu-tab, .ep-cell, .theme-style, .av2-theme-option, .icon-btn');
+  const hit = el?.closest<HTMLElement>('.btn, .cta, .start-tile, .page-tab, .rail-item, .settings-nav button, .chip, .switch, .seg button, .tab, .gpu-tab, .ep-cell, .theme-style, .av2-theme-option, .icon-btn');
   if (!hit || hit.matches(':disabled, [aria-disabled="true"]') || hit.closest('.player, .player-menu')) return;
   const { accent, soft } = tokens();
   const rect = hit.getBoundingClientRect();
   const x = event.clientX || rect.left + rect.width / 2;
   const y = event.clientY || rect.top + rect.height / 2;
-  if (hit.matches('.btn.primary, .theme-style, .av2-theme-option')) {
+  if (hit.matches('.cta')) {
+    focusLines(x, y, soft);
+    burst(x, y, accent, 1.3);
+    sfx(x, y, 'いくぞ!', soft);
+  } else if (hit.matches('.chip.tag, .start-tile')) {
+    bloom(x, y, soft);
+  } else if (hit.matches('.btn.primary, .theme-style, .av2-theme-option')) {
     burst(x, y, accent, 1.15);
     puffs(x, y, soft);
     slash(x, y, soft);
@@ -259,6 +320,7 @@ export function startVfx() {
   if (started || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
   started = true;
   document.addEventListener('click', react, { capture: true, passive: true });
+  document.addEventListener('pointermove', tilt, { passive: true });
   // Lets premium.css pause the animated backdrop while the window is hidden.
   const sync = () => {
     document.documentElement.dataset.windowHidden = String(document.hidden);
@@ -503,7 +565,7 @@ export function setSeason(next: Scene | null) {
   }
   if (!sky) {
     sky = document.createElement('canvas');
-    skyContext = sky.getContext('2d');
+    skyContext = sky.getContext('2d', { willReadFrequently: true }); // Software-backed: a GPU canvas here blocks the first paint until the driver starts.
     if (!skyContext) { sky = null; scene = null; return; }
     sky.setAttribute('aria-hidden', 'true');
     Object.assign(sky.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: '2147482000' });

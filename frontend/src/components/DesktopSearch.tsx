@@ -1,10 +1,14 @@
-import { ArrowUpRight, BadgeCheck, Search, Sparkles, TrendingUp, X } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Hash, Search, Sparkles, TrendingUp, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import type { HomeData, MediaCard, Page } from '../../../app/shared/types';
 import { onEvent } from '../lib/bridge';
 import { cx, formatLabel, titleOf } from '../lib/format';
 import { usePrivacy } from '../lib/privacy';
-import { useSearch, useSettings } from '../lib/queries';
+import { keys, useBrowse, useGenres, useSearch, useSettings } from '../lib/queries';
+import { PAGES } from '../lib/pages';
+import { localMatches, parseSearch, plainName, readQuery, searchCatalogue, SEARCH_HELP } from '../lib/searchDiscovery';
 import { useCompletedResults, useSearchDiscovery } from '../lib/useSearchDiscovery';
 import { Spinner } from './common';
 import { MediaPeek } from './MediaPeek';
@@ -25,18 +29,33 @@ export function DesktopSearch() {
   const context = privacy?.privateMediaIds.includes(viewedId) ? { ...privacy, incognito: true } : privacy;
   const term = text.trim();
   const typing = term.length >= 2;
-  const search = useSearch(open && typing && term === debounced ? debounced : '');
-  const results = open && typing && term === debounced ? search.data ?? [] : [];
+  const qc = useQueryClient();
+  const known = useGenres(open).data;
+  const filters = parseSearch(term, known), filtered = [...filters.keys()].some(key => key !== 'search');
+  const settled = open && typing && term === debounced;
+  const search = useSearch(settled && !filtered ? debounced : '');
+  const browse = useBrowse(readQuery(filters), settled && filtered);
+  const found = !settled ? undefined : filtered ? browse.data?.pages[0]?.items.slice(0, 10) : search.data;
+  const cached = () => [...searchCatalogue(qc.getQueryData<HomeData>(keys.home)),
+    ...qc.getQueriesData<InfiniteData<Page<MediaCard>>>({ queryKey: ['browse'] }).flatMap(([, data]) => data?.pages.flatMap(page => page.items) ?? [])];
+  const results = !open || !typing ? [] : found ?? (filtered ? [] : localMatches(term, cached()));
+  const needle = plainName(term.replace(/^(#|tag:|genre:|>)/i, ''));
+  const starts = (name: string) => needle.length >= 2 && plainName(name).startsWith(needle);
+  const jumps = !open || !term ? [] : [
+    ...PAGES.filter(page => starts(page.label) || page.keys.split(' ').some(starts)).slice(0, 4).map(({ to, label, icon }) => ({ to, label, icon })),
+    ...[['genres', known?.genres], ['tags', known?.tags]].flatMap(([param, names]) => (names as string[] | undefined ?? []).filter(starts).slice(0, 5)
+      .map(label => ({ to: `/browse?${param as string}=${encodeURIComponent(label)}`, label, icon: Hash }))),
+  ];
   const discovery = useSearchDiscovery(open && !term, context, showAdult);
   const completed = useCompletedResults(results, context);
   const items = typing ? results : term ? [] : discovery.items;
-  const pending = typing ? (term !== debounced || search.isFetching) : !term && discovery.pending;
+  const pending = typing ? (term !== debounced || search.isFetching || browse.isFetching) : !term && discovery.pending;
   const selection = active === null ? (typing ? 0 : -1) : active;
   const selected = items[selection];
   const Icon = discovery.personalized ? Sparkles : TrendingUp;
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(term), 320);
+    const timer = window.setTimeout(() => setDebounced(term), 220);
     return () => window.clearTimeout(timer);
   }, [term]);
 
@@ -59,7 +78,7 @@ export function DesktopSearch() {
   }, []);
 
   const close = () => { setOpen(false); setActive(null); };
-  const viewAll = '/browse?search=' + encodeURIComponent(term);
+  const viewAll = '/browse?' + filters.toString();
   const go = (path: string) => { close(); input.current?.blur(); navigate(path); };
   const handleKeys = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -73,14 +92,17 @@ export function DesktopSearch() {
       setActive(next);
       document.getElementById(listbox + '-' + next)?.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter') {
-      if (selected) go('/anime/' + selected.id);
+      const exact = active === null && jumps.find(jump => plainName(jump.label) === needle);
+      if (exact) go(exact.to);
+      else if (filtered && active === null) go(viewAll);
+      else if (selected) go('/anime/' + selected.id);
       else if (term) go(viewAll);
     }
   };
 
   return <div className="search desktop-search" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <Search size={17} aria-hidden="true" />
-    <input ref={input} className="input" placeholder="Search anime…" value={text} role="combobox"
+    <input ref={input} className="input" placeholder="Search anime, #tags, pages…" title={SEARCH_HELP} value={text} role="combobox"
       aria-label="Search anime" aria-controls={open ? listbox : undefined} aria-expanded={open} aria-autocomplete="list"
       aria-activedescendant={open && selected ? listbox + '-' + selection : undefined}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={handleKeys}
@@ -95,6 +117,9 @@ export function DesktopSearch() {
         <strong>{term ? 'Search results' : discovery.personalized ? 'For you' : 'Trending anime'}</strong>
         {pending && <Spinner size="sm" />}
       </div>
+      {jumps.length > 0 && <div className="row wrap desktop-search-jumps" role="group" aria-label="Go to">
+        {jumps.map(({ to, label, icon: JumpIcon }) => <button type="button" className="chip" key={to} onMouseDown={event => event.preventDefault()} onClick={() => go(to)}><JumpIcon size={12} aria-hidden="true" /> {label}</button>)}
+      </div>}
       <div id={listbox} role="listbox" aria-label={term ? 'Search results' : 'Anime suggestions'} aria-busy={pending}>
         {items.map((media, index) => {
           const title = titleOf(media, lang);
@@ -114,7 +139,7 @@ export function DesktopSearch() {
         })}
       </div>
       {!pending && items.length === 0 && <div className="desktop-search-empty" role="status">
-        {typing ? search.isError ? 'Search is temporarily unavailable.' : 'No matching titles.' : term ? 'Type at least two characters.' :
+        {typing ? search.isError || browse.isError ? 'Search is temporarily unavailable.' : 'No matching titles.' : term ? 'Type at least two characters.' :
           discovery.unavailable ? 'Suggestions are temporarily unavailable.' : 'No suggestions available. Search for an anime by title.'}
       </div>}
       {typing && <button type="button" className="suggest-foot desktop-search-all" onClick={() => go(viewAll)}>View all results<ArrowUpRight size={13} aria-hidden="true" /></button>}

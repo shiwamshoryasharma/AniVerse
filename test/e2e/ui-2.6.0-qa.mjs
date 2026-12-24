@@ -196,7 +196,7 @@ try {
     await go('/settings/themes', '.theme-styles');
     const button = page.locator('.theme-style').first();
     await button.click();
-    const canvas = page.locator('canvas[aria-hidden="true"]').first();
+    const canvas = page.locator('canvas[aria-hidden="true"]:not(.mascot canvas)').first();
     await canvas.waitFor({ state: 'attached', timeout: 2500 });
     const pixels = await canvas.evaluate(element => element.width * element.height);
     assert.ok(pixels > 0 && pixels <= 1_000_000);

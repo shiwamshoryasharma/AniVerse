@@ -1,16 +1,9 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import {
-  CalendarDays,
   Copy,
   Minus,
   Square,
   X,
-  PanelsTopLeft,
-  Clapperboard,
-  Compass,
-  Globe,
-  History,
-  Home,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,8 +17,8 @@ import {
   ShieldCheck,
   Link2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { call, isAniVerse2, modernWindows, platform, onEvent } from '../lib/bridge';
 import { cx, formatLabel, titleOf } from '../lib/format';
 import { useAccounts, useAdblockStats, useBridgeEvents, useSearch, useSettings } from '../lib/queries';
@@ -41,17 +34,11 @@ import { IncognitoButton } from './Privacy';
 import { ReleaseAnnouncements } from './Changelog';
 import { UpdateBadge } from './Updates';
 import { DesktopSearch } from './DesktopSearch';
+import { NavButtons, PageTabs } from './Navigation';
+import { NAV } from '../lib/pages';
+import { getAppearance, subscribeAppearance } from '../lib/aniverse2Appearance';
 
-const NAV = [
-  { to: '/', label: 'Home', icon: Home, end: true },
-  { to: '/browse', label: 'Browse', icon: Compass },
-  { to: '/schedule', label: 'Schedule', icon: CalendarDays },
-  { to: '/library', label: 'Library', icon: Library },
-  { to: '/history', label: 'History', icon: History },
-  { to: '/sources', label: 'Sources', icon: Globe },
-  { to: '/workspace', label: 'Workspace', icon: PanelsTopLeft },
-  { to: '/player', label: 'Player', icon: Clapperboard },
-];
+const Mascot = lazy(() => import('./Mascot'));
 
 function readRailPref(): boolean {
   try {
@@ -80,6 +67,9 @@ export function Shell() {
   const toast = useToast();
   const location = useLocation();
   const main = useRef<HTMLElement>(null);
+  const moved = useNavigationType();
+  const spots = useRef(new Map<string, number>());
+  const { mascot } = useSyncExternalStore(subscribeAppearance, getAppearance);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -103,7 +93,21 @@ export function Shell() {
   }, [festival, season]);
 
   useEffect(() => {
-    main.current?.scrollTo({ top: 0 });
+    // Going back, forward or to another tab returns to where that page was left; its content may still be loading.
+    const top = (moved === 'POP' || (location.state as { restore?: boolean } | null)?.restore) ? spots.current.get(location.pathname) ?? 0 : 0;
+    const until = performance.now() + 800;
+    let raf = 0;
+    const go = () => {
+      const el = main.current;
+      el?.scrollTo({ top, behavior: 'instant' });
+      if (el && el.scrollTop < top - 1 && performance.now() < until) raf = requestAnimationFrame(go);
+    };
+    go();
+    const stop = () => cancelAnimationFrame(raf);
+    window.addEventListener('wheel', stop, { once: true, passive: true });
+    return () => { stop(); window.removeEventListener('wheel', stop); };
+    // Only a page change moves the scroll position.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
   const toggleRail = () => {
@@ -143,6 +147,7 @@ export function Shell() {
             Ani<b>Verse{isAniVerse2 ? '2' : ''}</b>
           </span>
         </div>
+        <NavButtons />
         {modernWindows ? <DesktopSearch /> : <SearchBox />}
         <div className="spacer" data-tauri-drag-region={isAniVerse2 ? "" : undefined} />
         <IncognitoButton />
@@ -174,11 +179,13 @@ export function Shell() {
         </NavLink>
       </nav>
 
-      <main className="main" ref={main}>
+      <main className="main" ref={main} onScroll={event => event.target === main.current && spots.current.set(location.pathname, main.current.scrollTop)}>
+        <PageTabs />
         <ContextMenuProvider>
           <Outlet />
         </ContextMenuProvider>
       </main>
+      {modernWindows && mascot && <Suspense fallback={null}><Mascot /></Suspense>}
     </div>
     </DesktopSeasonalVisuals.Provider>
   );

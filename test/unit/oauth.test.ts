@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { reconcile, sameEntry } from '../../app/core/sync/reconcile';
+import { RustWebParser } from '../../app/core/sources/webParser';
+import type { ReconcileInput } from '../../app/core/sync/reconcile';
 import { authorizeUrl, OAuthBroker, parseCallback, pkceVerifier, redactLink, REDIRECT_URI, SIGN_IN_TTL_MS } from '../../electron/oauth';
 
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
+const reconcile = (input: ReconcileInput) => parser.reconcile(input);
 const ids = () => ({ anilist: '12345', mal: 'abcdef0123456789abcdef0123456789' });
 
 function broker(now = { t: 1_000_000 }) {
@@ -103,10 +107,13 @@ describe('reconcile', () => {
   const s = (status: 'CURRENT' | 'COMPLETED', progress: number, score: number | null = null) => ({ status, progress, score });
 
   it('compares entries at each service’s precision and never erases a remote score', () => {
-    expect(sameEntry(s('CURRENT', 3, 7.6), s('CURRENT', 3, 8), 'mal')).toBe(true);
-    expect(sameEntry(s('CURRENT', 3, 7.6), s('CURRENT', 3, 8), 'anilist')).toBe(false);
-    expect(sameEntry(s('CURRENT', 3, null), s('CURRENT', 3, 9), 'anilist')).toBe(true);
-    expect(sameEntry(s('CURRENT', 3, 9), s('CURRENT', 3, null), 'anilist')).toBe(false);
+    const pushed = (score: number | null, remote: number | null, provider: 'mal' | 'anilist') => reconcile({
+      local: { state: s('CURRENT', 3, score), updatedAt: 100 }, remotes: { [provider]: { state: s('CURRENT', 3, remote), updatedAt: 100 } }, targets: [provider], lastSyncAt: {}, pendingLocal: false,
+    }).push.length > 0;
+    expect(pushed(7.6, 8, 'mal')).toBe(false);
+    expect(pushed(7.6, 8, 'anilist')).toBe(true);
+    expect(pushed(null, 9, 'anilist')).toBe(false);
+    expect(pushed(9, null, 'anilist')).toBe(true);
   });
 
   it('newest edit wins and propagates to the other service; ties keep AniVerse', () => {

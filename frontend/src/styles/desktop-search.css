@@ -26,6 +26,7 @@
   font-size: var(--fs-sm);
 }
 .desktop-search-heading svg { color: var(--accent); }
+.desktop-search-jumps { gap: 6px; padding: 2px 10px 8px; }
 .desktop-search-text { display: grid; flex: 1; min-width: 0; }
 .desktop-search-text > strong { font-size: var(--fs-sm); }
 .desktop-search-text > span { font-size: var(--fs-xs); }

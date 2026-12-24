@@ -157,7 +157,7 @@ export interface RpcContract {
   'vlc.ready': [{ ticket: string }, { id: string; url: string }];
   'vlc.stop': [{ id: string }, void];
 
-  'player.quantum': [{ webContentsId: number; action: 'enable' | 'off' | 'level' | 'status'; intensity?: number }, { state: 'off' | 'waiting' | 'active' | 'unavailable' }];
+  'player.quantum': [{ webContentsId: number; action: 'enable' | 'off' | 'level' | 'status'; intensity?: number; headphones?: boolean }, { state: 'off' | 'waiting' | 'active' | 'unavailable' }];
   'sources.hoverAudio': [{ sourceId: string; mediaId: number }, { sub: number | null; dub: number | null; total: number | null } | null];
 
   'cast.mirrorPrepare': [{ webContentsId: number; deviceId: string; title: string; upscale: boolean }, { ticket: string }];

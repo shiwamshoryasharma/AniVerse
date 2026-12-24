@@ -1,7 +1,7 @@
 import { FilterX, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { BrowseQuery, BrowseSort, MediaFormat, MediaSeason, MediaStatus } from '../../../app/shared/types';
+import type { BrowseSort, MediaFormat, MediaSeason, MediaStatus } from '../../../app/shared/types';
 import { Empty, ErrorState, Spinner } from '../components/common';
 import { Checkbox, MultiSelect, Select, type SelectOption } from '../components/controls';
 import { MediaCard, SkeletonCards } from '../components/MediaCard';
@@ -10,6 +10,7 @@ import {SourceCatalogueResults} from '../components/SourceCatalogueResults';
 import {AudioFilter,type AudioChoice} from '../components/AudioFilter';
 import { platform } from '../lib/bridge';
 import { useBrowse, useGenres } from '../lib/queries';
+import { parseSearch, readQuery, SEARCH_HELP } from '../lib/searchDiscovery';
 
 
 const FORMATS: MediaFormat[] = ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC'];
@@ -53,28 +54,6 @@ const ANY = (label: string): SelectOption<string> => ({ value: '', label });
 const YEAR_NOW = new Date().getFullYear() + 1;
 const YEARS = Array.from({ length: YEAR_NOW - 1959 }, (_, i) => YEAR_NOW - i);
 
-function readQuery(p: URLSearchParams): BrowseQuery {
-  const list = (k: string) => (p.get(k) ? p.get(k)!.split(',').filter(Boolean) : undefined);
-  const num = (k: string) => (p.get(k) ? Number(p.get(k)) : undefined);
-  return {
-    search: p.get('search') ?? undefined,
-    genres: list('genres'),
-    excludedGenres: list('exclude'),
-    tags: list('tags'),
-    formats: list('formats') as MediaFormat[] | undefined,
-    season: (p.get('season') as MediaSeason) ?? undefined,
-    year: num('year'),
-    status: (p.get('status') as MediaStatus) ?? undefined,
-    country: (p.get('country') as BrowseQuery['country']) ?? undefined,
-    sourceMaterial: p.get('source') ?? undefined,
-    minScore: num('score'),
-    minEpisodes: num('minEp'),
-    maxEpisodes: num('maxEp'),
-    sort: (p.get('sort') as BrowseSort) ?? undefined,
-    excludeLibrary: p.get('hideLibrary') === '1' || undefined,
-  };
-}
-
 export function BrowsePage() {
   const [params, setParams] = useSearchParams();
   const audio:AudioChoice=platform==='android'?'all':params.get('audio')==='dub'?'dub':params.get('audio')==='sub'?'sub':'all';
@@ -101,7 +80,15 @@ export function BrowsePage() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      if ((query.search ?? '') !== text.trim()) set('search', text.trim());
+      if ((query.search ?? '') === text.trim()) return;
+      const found = parseSearch(text, genres.data);
+      setText(found.get('search') ?? '');
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete('search');
+        for (const [key, value] of found) next.set(key, ['genres', 'tags', 'exclude', 'formats'].includes(key) && next.get(key) ? [...new Set([...next.get(key)!.split(','), ...value.split(',')])].join(',') : value);
+        return next;
+      }, { replace: true });
     }, 450);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,7 +192,7 @@ export function BrowsePage() {
             <div className="filter-bar">
               <div style={{ position: 'relative', gridColumn: 'span 2' }}>
                 <Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-3)' }} />
-                <input className="input" style={{ paddingLeft: 32 }} placeholder="Search titles…" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search titles" />
+                <input className="input" style={{ paddingLeft: 32 }} placeholder="Title, #tag, year:2024, score:>80…" title={SEARCH_HELP} value={text} onChange={(e) => setText(e.target.value)} aria-label="Search titles" />
               </div>
               <MultiSelect ariaLabel="Genre" value={query.genres ?? []} placeholder="Any genre" options={genreOptions} onChange={(values) => {
                 setParams((current) => {

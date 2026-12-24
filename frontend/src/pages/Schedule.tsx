@@ -1,6 +1,7 @@
 import { BookmarkPlus, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Info, LayoutGrid, ListTree, Play, Search, Star } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { TagChip } from '../components/TagChip';
 import type { AiringItem, MediaFormat } from '../../../app/shared/types';
 import { Empty, ErrorState, Loading } from '../components/common';
 import { Checkbox, Select } from '../components/controls';
@@ -249,9 +250,7 @@ function ScheduleSlot({ item: a, aired, next, inList, title }: { item: AiringIte
           </p>
           <div className="row wrap" style={{ gap: 6 }}>
             {a.media.genres.slice(0, 3).map((g) => (
-              <span key={g} className="chip">
-                {g}
-              </span>
+              <TagChip key={g} name={g} />
             ))}
             <div className="grow" />
             {aired && (

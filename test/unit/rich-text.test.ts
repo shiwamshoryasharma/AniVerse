@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bbcodeToMarkdown, htmlToMarkdown } from '../../app/core/commentText';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { parseBlocks, parseInline } from '../../frontend/src/lib/richText';
+
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 
 describe('comment rich text', () => {
   it('turns a MyAnimeList post into paragraphs and line breaks (no raw <br /> or entities)', () => {
-    const md = bbcodeToMarkdown('So are there 4 people? Idk if I&#039;m right. <br />\r\n<br />\r\nAt least the cute Saikawa will be back!');
+    const md = parser.commentMarkdown('bbcode', 'So are there 4 people? Idk if I&#039;m right. <br />\r\n<br />\r\nAt least the cute Saikawa will be back!');
     expect(parseBlocks(md)).toEqual([
       { t: 'p', c: [{ t: 'text', v: "So are there 4 people? Idk if I'm right." }] },
       { t: 'p', c: [{ t: 'text', v: 'At least the cute Saikawa will be back!' }] },
@@ -36,12 +39,12 @@ describe('comment rich text', () => {
   });
 
   it('decodes the typographic entities MyAnimeList posts use', () => {
-    const md = bbcodeToMarkdown('He&rsquo;s &ldquo;fine&rdquo; &mdash; caf&eacute; &amp; more&hellip; I&#039;m &Uuml;ber &bogus;');
+    const md = parser.commentMarkdown('bbcode', 'He&rsquo;s &ldquo;fine&rdquo; &mdash; caf&eacute; &amp; more&hellip; I&#039;m &Uuml;ber &bogus;');
     expect(md).toBe('He’s “fine” — café & more… I\'m Über &bogus;');
   });
 
   it('keeps images that link to an album as clickable images', () => {
-    const md = bbcodeToMarkdown('look<br />\n[url=https://imgchest.com/p/ne7bnkelv75][img]https://cdn.imgchest.com/files/bf4282e45cd5.png[/img][/url]<br />\n[img width=400]https://cdn.imgchest.com/files/3ff6aed25137.jpg[/img]');
+    const md = parser.commentMarkdown('bbcode', 'look<br />\n[url=https://imgchest.com/p/ne7bnkelv75][img]https://cdn.imgchest.com/files/bf4282e45cd5.png[/img][/url]<br />\n[img width=400]https://cdn.imgchest.com/files/3ff6aed25137.jpg[/img]');
     expect(parseBlocks(md)).toEqual([
       {
         t: 'p',
@@ -58,11 +61,11 @@ describe('comment rich text', () => {
 
   it('turns every form of <br> into a line break', () => {
     // YouTube textDisplay HTML
-    expect(htmlToMarkdown('Great ep!<br>Loved <b>Koyuki</b> at <a href="https://www.youtube.com/watch?v=abc&amp;t=83">1:23</a> &quot;wow&quot;')).toBe(
+    expect(parser.commentMarkdown('html', 'Great ep!<br>Loved <b>Koyuki</b> at <a href="https://www.youtube.com/watch?v=abc&amp;t=83">1:23</a> &quot;wow&quot;')).toBe(
       'Great ep!\nLoved **Koyuki** at [1:23](https://www.youtube.com/watch?v=abc&t=83) "wow"',
     );
     // escaped once more by the source
-    expect(bbcodeToMarkdown('one&lt;br /&gt;two')).toBe('one\ntwo');
+    expect(parser.commentMarkdown('bbcode', 'one&lt;br /&gt;two')).toBe('one\ntwo');
     // a stray tag that reached the renderer
     expect(parseBlocks('one<br/>two<BR />three')).toEqual([{ t: 'p', c: [{ t: 'text', v: 'one' }, { t: 'br' }, { t: 'text', v: 'two' }, { t: 'br' }, { t: 'text', v: 'three' }] }]);
   });

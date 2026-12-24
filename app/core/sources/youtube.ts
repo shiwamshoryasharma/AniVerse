@@ -1,10 +1,8 @@
 import type { CommentItem, MediaRef, SourceEpisode, SourceInfo, SourceMatch, Stream } from '../../shared/types';
-import { htmlToMarkdown } from '../commentText';
 import type { SiteEntry } from '../config/sitesConfig';
 import type { Store } from '../db/store';
 import { type FetchFn, requestJson } from '../net/http';
-import { AppError, decodeEntities } from '../util';
-import { parseEpisodeNumber, videoScore } from './text';
+import { AppError } from '../util';
 import type { SiteFetcher, SourceAdapter } from './types';
 import type { RustWebParser } from './webParser';
 
@@ -37,7 +35,7 @@ export class YouTubeAdapter implements SourceAdapter {
     private site: SiteFetcher,
     private store: Store,
     private apiKey: () => string,
-    private parser: Pick<RustWebParser, 'youtubeChannel' | 'youtubeFeed'>,
+    private parser: Pick<RustWebParser, 'youtubeChannel' | 'youtubeFeed' | 'videoMatches' | 'commentMarkdown'>,
   ) {}
 
   capabilities() {
@@ -82,7 +80,7 @@ export class YouTubeAdapter implements SourceAdapter {
         provider: 'youtube' as const,
         author: { name: s.authorDisplayName, avatar: s.authorProfileImageUrl ?? null, url: s.authorChannelUrl ?? null },
         // textDisplay is HTML (<br>, links, entities) — normalise it like every other comment source
-        body: htmlToMarkdown(s.textDisplay),
+        body: this.parser.commentMarkdown('html', s.textDisplay),
         createdAt: Math.floor(Date.parse(s.publishedAt) / 1000),
         likes: s.likeCount ?? null,
         url: `https://www.youtube.com/watch?v=${videoId}&lc=${t.id}`,
@@ -122,11 +120,14 @@ export class YouTubeAdapter implements SourceAdapter {
     const playlists = await requestJson<{ items?: { id: { playlistId: string }; snippet: { title: string } }[] }>(this.fetchFn, {
       url: `${API}/search?part=snippet&type=playlist&maxResults=10&channelId=${channel.channelId}&q=${query}&key=${key}`,
     });
-    const best = (playlists.items ?? [])
-      .map((p) => ({ id: p.id.playlistId, score: videoScore(decodeEntities(p.snippet.title), media.titles) }))
+    const lists = playlists.items ?? [];
+    const best = this.parser.videoMatches(media.titles, lists.map((p) => p.snippet.title))
+      .map(({ score }, i) => ({ id: lists[i].id.playlistId, score }))
       .sort((a, b) => b.score - a.score)[0];
 
     let videos: VideoCandidate[] = [];
+    // Everything in a matching playlist belongs to the title; search results are checked one by one.
+    let threshold = 0;
     if (best && best.score >= MATCH_THRESHOLD) {
       let pageToken = '';
       for (let i = 0; i < 6; i++) {
@@ -138,7 +139,7 @@ export class YouTubeAdapter implements SourceAdapter {
           if (!vid || item.snippet.title === 'Private video' || item.snippet.title === 'Deleted video') continue;
           videos.push({
             videoId: vid,
-            title: decodeEntities(item.snippet.title),
+            title: item.snippet.title,
             thumbnail: item.snippet.thumbnails?.medium?.url ?? item.snippet.thumbnails?.default?.url ?? null,
             publishedAt: item.snippet.publishedAt ? Math.floor(Date.parse(item.snippet.publishedAt) / 1000) : null,
           });
@@ -150,23 +151,21 @@ export class YouTubeAdapter implements SourceAdapter {
       const search = await requestJson<{ items?: { id: { videoId: string }; snippet: YtSnippet }[] }>(this.fetchFn, {
         url: `${API}/search?part=snippet&type=video&maxResults=50&order=date&channelId=${channel.channelId}&q=${query}&key=${key}`,
       });
-      videos = (search.items ?? [])
-        .map((v) => ({
-          videoId: v.id.videoId,
-          title: decodeEntities(v.snippet.title),
-          thumbnail: v.snippet.thumbnails?.medium?.url ?? null,
-          publishedAt: v.snippet.publishedAt ? Math.floor(Date.parse(v.snippet.publishedAt) / 1000) : null,
-        }))
-        .filter((v) => videoScore(v.title, media.titles) >= MATCH_THRESHOLD);
+      threshold = MATCH_THRESHOLD;
+      videos = (search.items ?? []).map((v) => ({
+        videoId: v.id.videoId,
+        title: v.snippet.title,
+        thumbnail: v.snippet.thumbnails?.medium?.url ?? null,
+        publishedAt: v.snippet.publishedAt ? Math.floor(Date.parse(v.snippet.publishedAt) / 1000) : null,
+      }));
     }
-    const episodes = toEpisodes(videos);
+    const episodes = toEpisodes(this.parser, videos, media.titles, threshold);
     return { episodes, note: episodes.length ? null : 'No official uploads matched this title on this channel.' };
   }
 
   private async episodesViaRss(sourceId: string, channel: ChannelInfo, media: MediaRef, partition?: string): Promise<{ episodes: SourceEpisode[]; note: string | null }> {
     const feed = await this.site.get(sourceId, `https://www.youtube.com/feeds/videos.xml?channel_id=${channel.channelId}`, { accept: 'application/atom+xml', ...(partition ? { partition } : {}) });
-    const videos = parseYouTubeFeed(this.parser, feed.text).filter((v) => videoScore(v.title, media.titles) >= MATCH_THRESHOLD);
-    const episodes = toEpisodes(videos);
+    const episodes = toEpisodes(this.parser, parseYouTubeFeed(this.parser, feed.text), media.titles, MATCH_THRESHOLD);
     return {
       episodes,
       note: 'Showing recent uploads only. Add a YouTube Data API key in Settings → Accounts to search the whole channel.',
@@ -180,12 +179,12 @@ export function parseYouTubeFeed(parser: Pick<RustWebParser, 'youtubeFeed'>, xml
   }));
 }
 
-export function toEpisodes(videos: VideoCandidate[]): SourceEpisode[] {
+/** One entry per episode number, from the videos that match `titles` well enough. */
+export function toEpisodes(parser: Pick<RustWebParser, 'videoMatches'>, videos: VideoCandidate[], titles: string[], threshold: number): SourceEpisode[] {
   const byNumber = new Map<number, SourceEpisode>();
-  for (const v of videos) {
-    const n = parseEpisodeNumber(v.title);
-    if (n === null || byNumber.has(n)) continue;
-    byNumber.set(n, { number: n, title: v.title, thumbnail: v.thumbnail, ref: v.videoId, publishedAt: v.publishedAt });
+  for (const [i, { title, score, episode }] of parser.videoMatches(titles, videos.map((v) => v.title)).entries()) {
+    if (score < threshold || episode === null || byNumber.has(episode)) continue;
+    byNumber.set(episode, { number: episode, title, thumbnail: videos[i].thumbnail, ref: videos[i].videoId, publishedAt: videos[i].publishedAt });
   }
   return [...byNumber.values()].sort((a, b) => a.number - b.number);
 }

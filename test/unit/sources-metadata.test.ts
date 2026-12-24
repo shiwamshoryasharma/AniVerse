@@ -77,7 +77,7 @@ describe('YouTube adapter helpers', () => {
   it('parses the RSS feed into ordered episodes', () => {
     const videos = parseYouTubeFeed(parser, feed);
     expect(videos).toHaveLength(3);
-    expect(toEpisodes(videos).map((e) => [e.number, e.ref])).toEqual([
+    expect(toEpisodes(parser, videos, ['Frieren'], 0.6).map((e) => [e.number, e.ref])).toEqual([
       [1, 'bbbbbbbbbbb'],
       [2, 'aaaaaaaaaaa'],
     ]);

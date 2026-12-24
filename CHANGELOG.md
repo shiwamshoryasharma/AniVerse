@@ -2,6 +2,19 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.9.0 Windows · 2026-12-24
+
+- 3D chibi companion with her own moods, habits, physics and memory. She runs locally and can be switched off.
+- Tabs, a start menu, and Back and Forward that return to the same scroll position.
+- Browse by genre or tag, search filters, and instant results from titles already loaded.
+- Four new themes and three interface styles; more card and click effects.
+- Quantum Audio: 8D surround for headphones with light, crisp bass.
+- Faster first start; the player and source connections are prepared ahead of time.
+- Move comment and video-title handling, list sync decisions and the watch planner into Rust.
+- Update Electron, electron-updater, electron-builder and Rust dependencies for security fixes.
+
+[Windows release notes](docs/releases/2.9.0.md)
+
 ## 2.8.0 Windows · 2026-12-12
 
 - Holiday theme: snow settles in capped drifts on the bottom edge and on card and button tops, with a frosted window frame.

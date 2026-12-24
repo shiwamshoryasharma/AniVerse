@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { describe, expect, it, vi } from 'vitest';
 import { Store } from '../../app/core/db/store';
 import { DEFAULT_SETTINGS, SettingsService } from '../../app/core/settings';
@@ -114,7 +116,7 @@ describe('SyncService', () => {
       rejected: opts.rejected ?? (async () => null),
       status: () => ({ configured: true, signingIn: false, secureStorage: true }),
     };
-    const sync = new SyncService(store, { anilist: provider, mal: provider }, () => settings.get(), (e) => events.push(`${e.provider}:${e.state}`), tokens);
+    const sync = new SyncService(store, { anilist: provider, mal: provider }, () => settings.get(), (e) => events.push(`${e.provider}:${e.state}`), tokens, new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm')));
     return { store, sync, events, settings, provider };
   }
 

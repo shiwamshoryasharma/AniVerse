@@ -1,5 +1,7 @@
 import type { AiringSlot, ForecastSlot, MediaCard, MediaDetails } from '../../shared/types';
-import { AppError, stripHtml } from '../util';
+import type { PlannerCandidate, WatchPlan } from '../../shared/workspace';
+import type { ReconcileInput, ReconcileResult } from '../sync/reconcile';
+import { AppError } from '../util';
 import { normalizeTitle, seriesMarkers } from './text';
 import type { SearchDiscovery } from './web';
 
@@ -33,6 +35,13 @@ interface FeedVideo {
   title: string;
   thumbnail: string | null;
   published: string | null;
+}
+
+export interface VideoMatch {
+  /** The title with its entities decoded. */
+  title: string;
+  score: number;
+  episode: number | null;
 }
 
 type ResponseDisposition = 'ok' | 'challenge' | 'not-found' | 'network';
@@ -140,10 +149,41 @@ export class RustWebParser {
     return this.metadata(13, { next, total, recent, upcoming });
   }
 
+  videoMatches(titles: string[], videos: string[]): VideoMatch[] {
+    return videos.length ? this.required(14, { titles, videos }) : [];
+  }
+
+  /** Any comment source as the Markdown dialect frontend/src/lib/richText.ts renders. */
+  commentMarkdown(kind: 'html' | 'bbcode' | 'anilist', text: string): string {
+    return this.required(15, { kind, text });
+  }
+
+  /** Index of the discussion thread for one episode; `titles` also requires a matching series name. */
+  episodeThread(threads: string[], episode: number, titles?: string[]): number | null {
+    return this.parse(16, JSON.stringify({ threads, episode, titles }));
+  }
+
+  localFilename(name: string): { query: string; episode: number | null } {
+    return this.parse(17, name) ?? { query: name, episode: null };
+  }
+
+  reconcile(input: ReconcileInput): ReconcileResult {
+    return this.required(18, input);
+  }
+
+  watchPlan(candidates: PlannerCandidate[], budget: number, startDate: string): WatchPlan {
+    const plan = this.required<WatchPlan | { error: string }>(19, { candidates, budget, startDate });
+    if ('error' in plan) throw new AppError('invalid-input', plan.error);
+    return plan;
+  }
+
   private metadata<T>(operation: number, input: unknown): T {
-    const encoded = JSON.stringify(input, (key, value) => key === 'description' && typeof value === 'string' ? stripHtml(value) : value);
-    const result = this.parse<T>(operation, encoded);
-    if (result === null) throw new AppError('network', 'Could not process the metadata response.');
+    return this.required(operation, input, 'Could not process the metadata response.');
+  }
+
+  private required<T>(operation: number, input: unknown, message = 'Could not process this content.'): T {
+    const result = this.parse<T>(operation, JSON.stringify(input));
+    if (result === null) throw new AppError('network', message);
     return result;
   }
 
@@ -155,7 +195,7 @@ export class RustWebParser {
       this.module = module;
     }
     const instance = new WebAssembly.Instance(this.module).exports as unknown as Exports;
-    if (instance.abi_version() !== 4 || !(instance.memory instanceof WebAssembly.Memory) ||
+    if (instance.abi_version() !== 5 || !(instance.memory instanceof WebAssembly.Memory) ||
       instance.memory.buffer.byteLength > MAX_MEMORY) throw new Error('Unsupported native web parser.');
     return this.instance = instance;
   }

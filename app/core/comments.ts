@@ -2,9 +2,8 @@ import type { CommentChannel, CommentItem, CommentsQuery, CommentsResult, Settin
 import type { Store } from './db/store';
 import type { AniListClient } from './metadata/anilist';
 import { type FetchFn, requestJson } from './net/http';
-import { titleScore } from './sources/text';
+import type { RustWebParser } from './sources/webParser';
 import type { YouTubeAdapter } from './sources/youtube';
-import { anilistToMarkdown, bbcodeToMarkdown } from './commentText';
 import { AppError, errorMessage } from './util';
 
 interface RawThread {
@@ -34,11 +33,6 @@ const POST_COMMENT = `mutation ($threadId: Int, $comment: String) {
   SaveThreadComment(threadId: $threadId, comment: $comment) { id comment(asHtml: false) createdAt likeCount siteUrl user { name avatar { medium } siteUrl } }
 }`;
 
-/** Matches "[Spoilers] Title - Episode 5 Discussion" style thread titles. */
-export function isEpisodeThread(title: string, episode: number): boolean {
-  return new RegExp(`\\bepisode\\s*0*${episode}\\b`, 'i').test(title) && !/\bepisodes?\s*\d+\s*[-–]\s*\d+/i.test(title);
-}
-
 /**
  * Unified, source-labelled comments. Each provider is read through its
  * official API; posting is offered only where an authorised write API exists
@@ -53,6 +47,7 @@ export class CommentsService {
     private youtube: YouTubeAdapter,
     /** AniVerse's MyAnimeList client ID (public; identifies the app for read-only requests). */
     private malClientId: () => string,
+    private parser: Pick<RustWebParser, 'commentMarkdown' | 'episodeThread'>,
   ) {}
 
   async list(q: CommentsQuery): Promise<CommentsResult> {
@@ -67,7 +62,7 @@ export class CommentsService {
     if (text.length < 2) throw new AppError('invalid-input', 'Write a little more before posting.');
     if (!this.store.getAccount('anilist')) throw new AppError('unauthorised', 'Connect AniList in Settings → Accounts to post.');
     const data = await this.anilist.query<{ SaveThreadComment: RawThreadComment }>(POST_COMMENT, { threadId, comment: text }, { auth: true });
-    return mapAniListComment(data.SaveThreadComment);
+    return this.mapAniListComment(data.SaveThreadComment);
   }
 
   private async fromAniList(q: CommentsQuery): Promise<{ channel: CommentChannel; items: CommentItem[] }> {
@@ -85,12 +80,12 @@ export class CommentsService {
     };
     try {
       const threads = await this.anilist.query<{ Page: { threads: RawThread[] } }>(THREADS, { mediaId: q.mediaId, search: `Episode ${q.episode}` }, { ttl: 1800 });
-      const thread = threads.Page.threads.find((t) => isEpisodeThread(t.title, q.episode));
+      const thread = threads.Page.threads[this.parser.episodeThread(threads.Page.threads.map((t) => t.title), q.episode) ?? -1];
       if (!thread) {
         return { channel: { ...channel, status: 'empty', message: `No AniList discussion thread for episode ${q.episode} yet.` }, items: [] };
       }
       const data = await this.anilist.query<{ Page: { threadComments: RawThreadComment[] } }>(THREAD_COMMENTS, { threadId: thread.id }, { ttl: 60 });
-      const items = data.Page.threadComments.map(mapAniListComment);
+      const items = data.Page.threadComments.map((c) => this.mapAniListComment(c));
       return {
         channel: {
           ...channel,
@@ -134,7 +129,7 @@ export class CommentsService {
           url: `https://api.myanimelist.net/v2/forum/topics?limit=15&q=${encodeURIComponent(`${title} Episode ${q.episode} Discussion`)}`,
           headers,
         });
-        const topic = topics.data.find((t) => isEpisodeThread(t.title, q.episode) && titleScore(t.title.replace(/episode.*$/i, ''), q.titles) >= 0.5);
+        const topic = topics.data[this.parser.episodeThread(topics.data.map((t) => t.title), q.episode, q.titles) ?? -1];
         topicId = topic?.id ?? 0;
         this.store.cacheSet(cacheKey, topicId, topicId ? 86400 : 3600, cacheContext);
       }
@@ -150,7 +145,7 @@ export class CommentsService {
           id: `mal-${p.id}`,
           provider: 'mal' as const,
           author: { name: p.created_by.name, avatar: p.created_by.forum_avator || null, url: `https://myanimelist.net/profile/${encodeURIComponent(p.created_by.name)}` },
-          body: bbcodeToMarkdown(p.body),
+          body: this.parser.commentMarkdown('bbcode', p.body),
           createdAt: Math.floor(Date.parse(p.created_at) / 1000),
           likes: null,
           url: `${url}&show=0#msg${p.id}`,
@@ -184,16 +179,16 @@ export class CommentsService {
       return { channel: { ...channel, status: 'error', message: errorMessage(err) }, items: [] };
     }
   }
-}
 
-function mapAniListComment(c: RawThreadComment): CommentItem {
-  return {
-    id: `al-${c.id}`,
-    provider: 'anilist',
-    author: { name: c.user?.name ?? 'Deleted user', avatar: c.user?.avatar?.medium ?? null, url: c.user?.siteUrl ?? null },
-    body: anilistToMarkdown(c.comment ?? ''),
-    createdAt: c.createdAt,
-    likes: c.likeCount,
-    url: c.siteUrl,
-  };
+  private mapAniListComment(c: RawThreadComment): CommentItem {
+    return {
+      id: `al-${c.id}`,
+      provider: 'anilist',
+      author: { name: c.user?.name ?? 'Deleted user', avatar: c.user?.avatar?.medium ?? null, url: c.user?.siteUrl ?? null },
+      body: this.parser.commentMarkdown('anilist', c.comment ?? ''),
+      createdAt: c.createdAt,
+      likes: c.likeCount,
+      url: c.siteUrl,
+    };
+  }
 }

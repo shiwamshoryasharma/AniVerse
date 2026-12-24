@@ -1,8 +1,8 @@
-import { AudioLines } from 'lucide-react';
+import { AudioLines, Headphones } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Range } from '../components/controls';
 import { modernWindows } from '../lib/bridge';
-import { canUseQuantumAudio, initialQuantumIntensity, openQuantumAudio, saveQuantumIntensity } from './quantumAudio';
+import { canUseQuantumAudio, initialQuantumHeadphones, initialQuantumIntensity, openQuantumAudio, saveQuantumHeadphones, saveQuantumIntensity } from './quantumAudio';
 
 export function QuantumAudioUnavailable({ labelled = false }: { labelled?: boolean } = {}) {
   const hint = useId();
@@ -25,13 +25,14 @@ export function QuantumAudioControl({ video, url, labelled }: { video: RefObject
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [intensity, setIntensity] = useState(initialQuantumIntensity);
+  const [headphones, setHeadphones] = useState(initialQuantumHeadphones);
   const supported = modernWindows && canUseQuantumAudio(url);
   useEffect(() => () => {
     generation.current++;
     graph.current?.close();
     graph.current = null;
   }, [url]);
-  useEffect(() => graph.current?.setIntensity(enabled ? intensity / 100 : 0), [enabled, intensity]);
+  useEffect(() => graph.current?.setIntensity(enabled ? intensity / 100 : 0, headphones), [enabled, intensity, headphones]);
 
   const toggle = async () => {
     if (enabled) { setEnabled(false); return; }
@@ -48,7 +49,7 @@ export function QuantumAudioControl({ video, url, labelled }: { video: RefObject
       if (run !== generation.current) { audio.close(); return; }
       graph.current = audio;
       if (!audio.active) { setUnavailable(true); return; }
-      audio.setIntensity(intensity / 100);
+      audio.setIntensity(intensity / 100, headphones);
       setEnabled(true);
     } catch {
       if (run === generation.current) setUnavailable(true);
@@ -70,6 +71,8 @@ export function QuantumAudioControl({ video, url, labelled }: { video: RefObject
       <small>7.1 spatial surround with 4D bass impact. Stereo sources are upmixed.</small>
       <button className="btn sm" type="button" aria-label="Enable Quantum Audio" aria-pressed={enabled}
         disabled={busy || unavailable} onClick={() => void toggle()}>{busy ? 'Starting…' : enabled ? 'Turn off' : 'Turn on'}</button>
+      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Stereo sound circles your head, with light, crisp bass"
+        onClick={() => { setHeadphones(!headphones); saveQuantumHeadphones(!headphones); }}><Headphones size={15} aria-hidden /> 8D headphones</button>
       {unavailable ? <small role="status">Playing original audio.</small> :
         <label>Intensity <Range ariaLabel="Quantum Audio intensity" value={intensity} min={0} max={100} step={1}
           onChange={value => {

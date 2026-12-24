@@ -14,7 +14,7 @@ fn card(raw: &Value) -> Value {
         "format": raw["format"], "status": raw["status"], "episodes": raw["episodes"],
         "duration": raw["duration"], "score": raw["averageScore"], "season": raw["season"],
         "seasonYear": raw["seasonYear"], "genres": array(&raw["genres"]), "isAdult": raw["isAdult"],
-        "nextAiring": raw["nextAiringEpisode"], "startDate": raw["startDate"], "description": raw["description"]
+        "nextAiring": raw["nextAiringEpisode"], "startDate": raw["startDate"], "description": raw["description"].as_str().filter(|text| !text.is_empty()).map(crate::text::plain)
     })
 }
 

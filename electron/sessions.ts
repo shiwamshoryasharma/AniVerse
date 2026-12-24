@@ -304,6 +304,8 @@ export class SessionManager implements SiteFetcher {
 
   async match(sourceId: string, media: MediaRef, privateTitle: boolean) {
     const source = this.registry.get(sourceId);
+    // Open the connection while the match is prepared, so the player page starts sooner.
+    if (!privateTitle && source.kind === 'web' && source.enabled && !this.privateSessionActive()) this.ensureScope(source).session.preconnect({ url: source.url });
     if (!privateTitle || source.kind !== 'youtube') return this.registry.match(sourceId, media);
     if (this.privateSessionActive()) {
       const scoped = this.sourceList().find(source => source.id === sourceId);

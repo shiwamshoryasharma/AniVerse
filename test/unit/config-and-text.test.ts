@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SITES_FILE, parseSitesConfig } from '../../app/core/config/sitesConfig';
 import { isChallengeTitle } from '../../app/core/net/cloudflare';
 import { RustWebParser } from '../../app/core/sources/webParser';
-import { cleanVideoTitle, episodeFromUrl, normalizeTitle, parseEpisodeNumber, seasonOf, titleScore, videoScore } from '../../app/core/sources/text';
-import { isEpisodeThread } from '../../app/core/comments';
-import { anilistToMarkdown, bbcodeToMarkdown, htmlToMarkdown } from '../../app/core/commentText';
+import { episodeFromUrl, normalizeTitle } from '../../app/core/sources/text';
 import { deepMerge, stripHtml } from '../../app/core/util';
+
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
+const match = (video: string, titles: string[] = []) => parser.videoMatches(titles, [video])[0];
 
 describe('parseSitesConfig', () => {
   it('starts without configured source URLs in the default seed', () => {
@@ -51,30 +52,29 @@ describe('episode parsing and title matching', () => {
     ['Dandadan #7 | Muse Asia', 7],
     ['Some Show - 09 (English Sub)', 9],
   ])('parses %s', (title, n) => {
-    expect(parseEpisodeNumber(title)).toBe(n);
+    expect(match(title).episode).toBe(n);
   });
 
   it('ignores trailers and clips', () => {
-    expect(parseEpisodeNumber('Frieren Season 2 | Official Trailer')).toBeNull();
-    expect(parseEpisodeNumber('Episode 3 Preview')).toBeNull();
-    expect(parseEpisodeNumber('Kaiju No. 8 opening song')).toBeNull();
+    expect(match('Frieren Season 2 | Official Trailer').episode).toBeNull();
+    expect(match('Episode 3 Preview').episode).toBeNull();
+    expect(match('Kaiju No. 8 opening song').episode).toBeNull();
+    expect(match('Some Show Episode 20261').episode).toBeNull();
   });
 
   it('scores titles', () => {
-    expect(titleScore('Frieren: Beyond Journey’s End Episode 1', ['Frieren: Beyond Journey’s End'])).toBe(1);
-    expect(titleScore('Totally unrelated cooking show', ['Frieren: Beyond Journey’s End'])).toBeLessThan(0.3);
+    expect(match('Frieren: Beyond Journey’s End Episode 1', ['Frieren: Beyond Journey’s End']).score).toBe(1);
+    expect(match('Totally unrelated cooking show', ['Frieren: Beyond Journey’s End']).score).toBeLessThan(0.3);
     expect(normalizeTitle('Re:ZERO -Starting Life-')).toBe('re zero starting life');
   });
 
   it('prefers season-relative codes and matches seasons', () => {
     const video = 'Sasaki and Peeps - Episode 15 (S2E03) [English Sub]';
-    expect(parseEpisodeNumber(video)).toBe(3);
-    expect(cleanVideoTitle(video)).toBe('Sasaki and Peeps Season 2');
-    expect(seasonOf('Sasaki to Pii-chan 2nd Season')).toBe(2);
-    expect(videoScore(video, ['Sasaki and Peeps Season 2', 'Sasaki to Pii-chan 2nd Season'])).toBe(1);
-    expect(videoScore(video, ['Sasaki and Peeps', 'Sasaki to Pii-chan'])).toBe(0);
-    expect(videoScore('DANDIVINE - Episode 03 [English Sub]', ['Dandivine', 'Juuou Mujin no Dandivine'])).toBe(1);
-    expect(videoScore('A Certain Magical Index - Episode 21 (S1E21) [English Sub]', ['A Certain Magical Index'])).toBe(1);
+    expect(match(video).episode).toBe(3);
+    expect(match(video, ['Sasaki and Peeps Season 2', 'Sasaki to Pii-chan 2nd Season']).score).toBe(1);
+    expect(match(video, ['Sasaki and Peeps', 'Sasaki to Pii-chan']).score).toBe(0);
+    expect(match('DANDIVINE - Episode 03 [English Sub]', ['Dandivine', 'Juuou Mujin no Dandivine']).score).toBe(1);
+    expect(match('A Certain Magical Index - Episode 21 (S1E21) [English Sub]', ['A Certain Magical Index']).score).toBe(1);
   });
 
   it('reads episode numbers from site URLs', () => {
@@ -86,7 +86,6 @@ describe('episode parsing and title matching', () => {
 });
 
 describe('cloudflare detection', () => {
-  const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
   it('detects the block page fixture', () => {
     const body = readFileSync(new URL('../fixtures/cloudflare-block.html', import.meta.url), 'utf8');
     expect(parser.sourceResponse(403, { Server: 'cloudflare', 'CF-RAY': 'x' }, body)).toBe('challenge');
@@ -102,25 +101,27 @@ describe('cloudflare detection', () => {
 
 describe('comment helpers', () => {
   it('matches episode threads', () => {
-    expect(isEpisodeThread('[Spoilers] One Piece - Episode 1175 Discussion', 1175)).toBe(true);
-    expect(isEpisodeThread('[Spoilers] One Piece - Episode 1175 Discussion', 117)).toBe(false);
-    expect(isEpisodeThread('Black Clover Episode 05 Discussion', 5)).toBe(true);
+    const threads = ['One Piece Episodes 1170 - 1175', '[Spoilers] One Piece - Episode 1175 Discussion', 'Black Clover Episode 05 Discussion'];
+    expect(parser.episodeThread(threads, 1175)).toBe(1);
+    expect(parser.episodeThread(threads, 117)).toBeNull();
+    expect(parser.episodeThread(threads, 5)).toBe(2);
+    expect(parser.episodeThread(threads, 5, ['One Piece'])).toBeNull();
   });
   it('cleans markup', () => {
     expect(stripHtml('Line<br>two &amp; <i>three</i>')).toBe('Line\ntwo & three');
   });
   it('normalises comment bodies from every source to one Markdown dialect', () => {
     // MyAnimeList: BBCode + HTML line breaks + entities (the broken case from the app)
-    expect(bbcodeToMarkdown('That&#039;s also true <br />\r\n<br />\r\nNext [b]Great[/b] [spoiler]he dies[/spoiler]')).toBe("That's also true\n\nNext **Great** ~!he dies!~");
-    expect(bbcodeToMarkdown('[quote=Ann message=12]first[/quote]reply [url=https://x.io/a]link[/url] [img]https://x.io/i.png[/img]')).toBe(
+    expect(parser.commentMarkdown('bbcode', 'That&#039;s also true <br />\r\n<br />\r\nNext [b]Great[/b] [spoiler]he dies[/spoiler]')).toBe("That's also true\n\nNext **Great** ~!he dies!~");
+    expect(parser.commentMarkdown('bbcode', '[quote=Ann message=12]first[/quote]reply [url=https://x.io/a]link[/url] [img]https://x.io/i.png[/img]')).toBe(
       '> **Ann** wrote:\n> first\nreply [link](https://x.io/a) ![image](https://x.io/i.png)',
     );
-    expect(bbcodeToMarkdown('[url=javascript:alert(1)]bad[/url] <script>x</script>')).toBe('bad x');
+    expect(parser.commentMarkdown('bbcode', '[url=javascript:alert(1)]bad[/url] <script>x</script>')).toBe('bad x');
     // AniList: its own Markdown plus HTML
-    expect(anilistToMarkdown('nice img220(https://x.io/y.png) ~!secret!~ <b>bold</b><br><a href="https://x.io">site</a>')).toBe(
+    expect(parser.commentMarkdown('anilist', 'nice img220(https://x.io/y.png) ~!secret!~ <b>bold</b><br><a href="https://x.io">site</a>')).toBe(
       'nice ![image](https://x.io/y.png) ~!secret!~ **bold**\n[site](https://x.io)',
     );
-    expect(htmlToMarkdown('a &amp; b<br/>c <i>d</i>')).toBe('a & b\nc _d_');
+    expect(parser.commentMarkdown('html', 'a &amp; b<br/>c <i>d</i>')).toBe('a & b\nc _d_');
   });
 });
 

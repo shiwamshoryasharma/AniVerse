@@ -224,3 +224,39 @@
   --av2-nav-shadow: inset 0 -2px #70b5ed62;
   --av2-card-shadow: none;
 }
+
+:root:is([data-aniverse-edition='2'], [data-modern-desktop])[data-style][data-aniverse2-theme='sakura']:not([data-desktop-theme='midnight']) {
+  --bg: #170c16; --bg-2: #221321; --surface: #2d1a2b; --surface-2: #3b2339; --surface-3: #4a2d47; --surface-hover: #5b3857;
+  --text: #fff0f7; --text-2: #ebc9dc; --text-3: #cfa3bb;
+  --accent: #ffa8cf; --accent-2: #ffd6e8; --accent-ink: #3a0f26;
+  --line: #cfa3bb30; --line-2: #cfa3bb52;
+  --av2-page-wash: radial-gradient(ellipse at 80% 0%, #c44f8c33, transparent 58%), radial-gradient(ellipse at 0% 100%, #7a5bd326, transparent 55%);
+  --av2-nav-radius: 20px; --av2-nav-shadow: 0 4px 18px -10px #ffa8cf; --av2-card-radius: 18px; --av2-menu-radius: 18px;
+}
+
+:root:is([data-aniverse-edition='2'], [data-modern-desktop])[data-style][data-aniverse2-theme='neon']:not([data-desktop-theme='midnight']) {
+  --bg: #090818; --bg-2: #100f29; --surface: #17163a; --surface-2: #211f4e; --surface-3: #2c2a63; --surface-hover: #3a377b;
+  --text: #f4f1ff; --text-2: #cbc6ee; --text-3: #a49fd3;
+  --accent: #ff5fd2; --accent-2: #8af4ff; --accent-ink: #30042a;
+  --line: #a49fd330; --line-2: #a49fd352;
+  --av2-page-wash: linear-gradient(160deg, #ff2fc024, transparent 42%), radial-gradient(ellipse at 100% 100%, #00e1ff24, transparent 55%);
+  --av2-nav-radius: 6px; --av2-nav-shadow: 0 4px 18px -10px #ff5fd2; --av2-card-radius: 8px; --av2-menu-radius: 18px;
+}
+
+:root:is([data-aniverse-edition='2'], [data-modern-desktop])[data-style][data-aniverse2-theme='sunset']:not([data-desktop-theme='midnight']) {
+  --bg: #150f26; --bg-2: #201834; --surface: #2b2042; --surface-2: #392a54; --surface-3: #483567; --surface-hover: #58427b;
+  --text: #fff5e8; --text-2: #e6d2dd; --text-3: #c2a9c4;
+  --accent: #ffb45e; --accent-2: #ffdca6; --accent-ink: #331904;
+  --line: #c2a9c430; --line-2: #c2a9c452;
+  --av2-page-wash: linear-gradient(200deg, #ff8a3d2e, #c94d8a1c 40%, transparent 70%);
+  --av2-nav-radius: 14px; --av2-nav-shadow: 0 4px 18px -10px #ffb45e; --av2-card-radius: 16px; --av2-menu-radius: 18px;
+}
+
+:root:is([data-aniverse-edition='2'], [data-modern-desktop])[data-style][data-aniverse2-theme='abyss']:not([data-desktop-theme='midnight']) {
+  --bg: #04141d; --bg-2: #08202b; --surface: #0d2a38; --surface-2: #133849; --surface-3: #1a475b; --surface-hover: #22586f;
+  --text: #eafcff; --text-2: #bfe0e6; --text-3: #92bcc6;
+  --accent: #4fe3d0; --accent-2: #b4fff2; --accent-ink: #03231f;
+  --line: #92bcc630; --line-2: #92bcc652;
+  --av2-page-wash: radial-gradient(ellipse at 50% 110%, #0fa3a333, transparent 60%), radial-gradient(ellipse at 90% 0%, #ff8b7a1c, transparent 45%);
+  --av2-nav-radius: 18px; --av2-nav-shadow: 0 4px 18px -10px #4fe3d0; --av2-card-radius: 14px; --av2-menu-radius: 18px;
+}

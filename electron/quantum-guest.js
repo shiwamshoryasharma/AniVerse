@@ -30,8 +30,8 @@
       playing:!video.paused && !video.seeking, sampleRate:context.sampleRate, samples,
       signal:buffer.some(sample => Math.abs(sample) > 0.0001)};
   }
-  async function enable(level) {
-    if (active) return resume(level);
+  async function enable(level, headphones) {
+    if (active) return resume(level, headphones);
     const video = player(), run = ++sequence;
     if (!video || video.readyState < 2 || video.paused || video.muted || video.volume === 0)
       return {state:'waiting'};
@@ -66,7 +66,7 @@
         effect = new AudioWorkletNode(context, 'aniverse-quantum-audio', {
           numberOfInputs:1, numberOfOutputs:1, channelCount:8, channelCountMode:'max',
           channelInterpretation:'discrete', outputChannelCount:[2],
-          processorOptions:{module, report:true}, parameterData:{intensity:level},
+          processorOptions:{module, report:true}, parameterData:{intensity:level, headphones},
         });
         return new Promise((resolve, reject) => {
           effect.port.onmessage = ({data}) => { if (data === 'ready') resolve(); };
@@ -127,10 +127,14 @@
       if (url) { URL.revokeObjectURL(url); url = undefined; }
     }
   }
-  function resume(intensity) {
+  function tune(intensity, headphones) {
+    active.effect.parameters.get('intensity').value = intensity;
+    active.effect.parameters.get('headphones').value = headphones;
+  }
+  function resume(intensity, headphones) {
     const current = status();
     if (!active) return current;
-    active.effect.parameters.get('intensity').value = intensity;
+    tune(intensity, headphones);
     if (active.context.state !== 'running' && !active.resuming) {
       const graph = active;
       graph.resuming = true;
@@ -138,11 +142,11 @@
     }
     return current;
   }
-  function apply(action, intensity) {
+  function apply(action, intensity, headphones) {
     if (action === 'off') stop();
-    if (action === 'enable') return enable(intensity);
-    if (action === 'resume') return resume(intensity);
-    if (action === 'level' && active) active.effect.parameters.get('intensity').value = intensity;
+    if (action === 'enable') return enable(intensity, headphones);
+    if (action === 'resume') return resume(intensity, headphones);
+    if (action === 'level' && active) tune(intensity, headphones);
     return status();
   }
   return apply;

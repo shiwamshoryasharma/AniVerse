@@ -1,15 +1,16 @@
-import { AudioLines } from 'lucide-react';
+import { AudioLines, Headphones } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { Range } from '../components/controls';
 import { call, isAniVerse2, modernWindows } from '../lib/bridge';
-import { initialQuantumIntensity, saveQuantumIntensity } from './quantumAudio';
+import { initialQuantumHeadphones, initialQuantumIntensity, saveQuantumHeadphones, saveQuantumIntensity } from './quantumAudio';
 
 type SiteQuantumState = 'off' | 'waiting' | 'unavailable' | 'active';
 type SiteQuantumRequest = {
   webContentsId: number;
   action: 'enable' | 'off' | 'status' | 'level';
   intensity?: number;
+  headphones?: boolean;
 };
 
 async function request(input: SiteQuantumRequest): Promise<{state: SiteQuantumState}> {
@@ -28,6 +29,8 @@ export function SiteQuantumAudioControl({ id, ready }: { id: number | null; read
   const [state, setState] = useState<SiteQuantumState>('off');
   const [intensity, setIntensity] = useState(initialQuantumIntensity);
   const level = useRef(intensity);
+  const [headphones, setHeadphones] = useState(initialQuantumHeadphones);
+  const spatial = useRef(headphones);
   const retainIntent = modernWindows && !isAniVerse2;
   const armed = id !== null && armedId === id;
   const active = armed && ready && state === 'active';
@@ -39,7 +42,7 @@ export function SiteQuantumAudioControl({ id, ready }: { id: number | null; read
     let action: 'enable' | 'status' = 'enable';
     let deadline = Date.now() + 9_000;
     const check = async () => {
-      const result = await request({webContentsId:id, action, intensity:level.current / 100})
+      const result = await request({webContentsId:id, action, intensity:level.current / 100, headphones:spatial.current})
         .catch(() => ({state:'off' as const}));
       if (cancelled) return;
       if (result.state === 'active') {
@@ -90,9 +93,16 @@ export function SiteQuantumAudioControl({ id, ready }: { id: number | null; read
           level.current = value;
           setIntensity(value);
           saveQuantumIntensity(value);
-          if (active && id) void request({webContentsId:id, action:'level', intensity:value / 100}).catch(() => {});
+          if (active && id) void request({webContentsId:id, action:'level', intensity:value / 100, headphones}).catch(() => {});
         }} />
-      <small role="status">{active ? '7.1 spatial · 4D impact active' : armed && (!ready || state !== 'unavailable') ? 'Waiting for website audio…' :
+      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Stereo sound circles your head, with light, crisp bass"
+        onClick={() => {
+          spatial.current = !headphones;
+          setHeadphones(!headphones);
+          saveQuantumHeadphones(!headphones);
+          if (active && id) void request({webContentsId:id, action:'level', intensity:level.current / 100, headphones:!headphones}).catch(() => {});
+        }}><Headphones size={15} aria-hidden /> 8D headphones</button>
+      <small role="status">{active ? headphones ? '8D headphones active' : '7.1 spatial · 4D impact active' : armed && (!ready || state !== 'unavailable') ? 'Waiting for website audio…' :
         state === 'unavailable' ? (armed ? 'Playing original audio while Quantum Audio reconnects.' : 'Playing original audio. Try again when the website player is ready.') : ready ? 'Website audio' : 'Open an episode to use Quantum Audio.'}</small>
     </div>}
   </div>;

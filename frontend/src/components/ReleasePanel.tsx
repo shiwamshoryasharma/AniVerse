@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BookmarkCheck, BookmarkPlus, CalendarClock, Heart, Info, Play, TvMinimalPlay } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { TagChip } from './TagChip';
 import type { MediaDetails } from '../../../app/shared/types';
 import { call } from '../lib/bridge';
 import { availableEpisodes, cx, formatLabel, seasonLabel, snapshotOf, titleOf, type PendingRelease } from '../lib/format';
@@ -50,9 +51,7 @@ export function ReleasePanel({ media, pending, onReleased }: { media: MediaDetai
               {media.season && <span className="chip">{seasonLabel(media.season, media.seasonYear)}</span>}
               {media.studios[0] && <span className="chip">{media.studios[0]}</span>}
               {media.genres.slice(0, 3).map((g) => (
-                <span key={g} className="chip">
-                  {g}
-                </span>
+                <TagChip key={g} name={g} />
               ))}
             </div>
 

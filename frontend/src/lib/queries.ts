@@ -40,7 +40,7 @@ export const useSearch = (q: string) =>
 export const useSchedule = (from: number, to: number) =>
   useQuery({ queryKey: keys.schedule(from), queryFn: () => call('meta.schedule', { from, to }), staleTime: 10 * 60_000 });
 
-export const useGenres = () => useQuery({ queryKey: keys.genres, queryFn: () => call('meta.genres'), staleTime: Infinity });
+export const useGenres = (enabled = true) => useQuery({ queryKey: keys.genres, queryFn: () => call('meta.genres'), staleTime: Infinity, enabled });
 
 export const useBrowse = (q: BrowseQuery, enabled = true) =>
   useInfiniteQuery({

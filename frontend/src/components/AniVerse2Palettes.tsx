@@ -2,10 +2,11 @@ import { Check, ChevronDown, Palette, RotateCcw } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { appearanceThemes, changeLayerColour, colourInk, colourLayers, colourSwatches, defaultLayerColour, getAppearance,
-  resetAppearance, selectAppearanceTheme, subscribeAppearance } from '../lib/aniverse2Appearance';
+  resetAppearance, selectAppearanceTheme, selectUiStyle, showMascot, subscribeAppearance, uiStyles } from '../lib/aniverse2Appearance';
 import type { ColourLayer } from '../lib/aniverse2Appearance';
 import { useMidnightTheme } from '../lib/desktopTheme';
 import { isAniVerse2 } from '../lib/bridge';
+import { Switch } from './common';
 import '../styles/aniverse2-appearance.css';
 
 function swatchStyle(hex: string, property = '--swatch'): CSSProperties {
@@ -13,7 +14,7 @@ function swatchStyle(hex: string, property = '--swatch'): CSSProperties {
 }
 
 export function AniVerse2Palettes() {
-  const { theme, colours } = useSyncExternalStore(subscribeAppearance, getAppearance);
+  const { theme, colours, style, mascot } = useSyncExternalStore(subscribeAppearance, getAppearance);
   const midnight = useMidnightTheme();
   const [layer, setLayer] = useState<ColourLayer>('header');
   const active = colourLayers.find(entry => entry.id === layer)!;
@@ -38,6 +39,16 @@ export function AniVerse2Palettes() {
           </button>
         ))}
       </div>
+      <h3>Interface style</h3>
+      <div className="av2-theme-grid" role="group" aria-label="Interface style">
+        {uiStyles.map(({ id, name, detail }) => <button type="button" key={id} className="av2-theme-option ui-style-option" data-sample={id} aria-label={name} aria-pressed={style === id} onClick={() => selectUiStyle(id)}>
+          <span className="ui-style-sample" aria-hidden="true"><i /><i /><i /></span>
+          <span className="av2-theme-label"><strong>{name}</strong>{style === id && <Check size={15} aria-hidden="true" />}</span>
+          <small>{detail}</small>
+        </button>)}
+      </div>
+      <div className="setting"><div><strong>3D chibi companion</strong><p className="muted">She walks around the window, reacts to pokes and pats, and can be picked up and thrown. Hidden while you watch.</p></div>
+        <Switch on={mascot} onChange={showMascot} label="3D chibi companion" /></div>
       <details className="av2-colour-editor">
         <summary><Palette size={16} aria-hidden="true" /> Custom colours <ChevronDown size={16} aria-hidden="true" /></summary>
         <div className="av2-colour-content">

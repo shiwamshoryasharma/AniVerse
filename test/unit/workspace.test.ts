@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import { Store } from '../../app/core/db/store';
 import { WorkspaceService } from '../../app/core/workspace';
-import { buildWatchPlan, parseLocalFilename, hideEpisode, canAutoSkip } from '../../app/shared/workspace';
+import { hideEpisode, canAutoSkip } from '../../app/shared/workspace';
 import { themePresetSchema } from '../../app/shared/theme';
 
+const parser = new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm'));
 const media = { id: 7, idMal: null, title: 'Fixture series', cover: '', banner: null, format: 'TV' as const, episodes: 12 };
 describe('Episode Toolkit persistence', () => {
   it('saves, edits, searches and deletes scene bookmarks without changing playback history', () => {
@@ -103,20 +106,23 @@ describe('insight aggregation', () => {
 });
 describe('weekly planning and filenames', () => {
   it('never exceeds the budget or plans an already watched/unavailable episode', () => {
-    const plan = buildWatchPlan([{ media, progress: 2, available: 4, minutes: 24, estimated: false }], 30, '2026-10-26');
+    const plan = parser.watchPlan([{ media, progress: 2, available: 4, minutes: 24, estimated: false }], 30, '2026-10-26');
     expect(plan.days).toHaveLength(7);
     expect(plan.days.flatMap((day) => day.items).map((item) => item.episode)).toEqual([3, 4]);
     expect(plan.days.every((day) => day.minutes <= 30)).toBe(true);
+    expect(plan.days.map((day) => day.date).slice(4)).toEqual(['2026-10-30', '2026-10-31', '2026-11-01']);
+    expect(() => parser.watchPlan([], 4, '2026-10-26')).toThrow(/budget/);
+    expect(() => parser.watchPlan([], 30, '2026-02-30')).toThrow(/start date/);
   });
   it('leaves oversized movies unscheduled rather than exceeding the daily budget', () => {
-    const plan = buildWatchPlan([{ media: { ...media, episodes: 1 }, progress: 0, available: 1, minutes: 110, estimated: false }], 30, '2026-10-26');
+    const plan = parser.watchPlan([{ media: { ...media, episodes: 1 }, progress: 0, available: 1, minutes: 110, estimated: false }], 30, '2026-10-26');
     expect(plan.days.flatMap((day) => day.items)).toEqual([]);
     expect(plan.unscheduled).toBe(1);
   });
   it('parses episode numbering without confusing resolution with episode numbers', () => {
-    expect(parseLocalFilename('[Group] My.Show.S02E03.1080p.mkv')).toMatchObject({ query: 'My Show Season 2', episode: 3 });
-    expect(parseLocalFilename('My Show - 012 [1080p].mp4')).toMatchObject({ query: 'My Show', episode: 12 });
-    expect(parseLocalFilename('A Film 1080p.mp4').episode).toBeNull();
+    expect(parser.localFilename('[Group] My.Show.S02E03.1080p.mkv')).toMatchObject({ query: 'My Show Season 2', episode: 3 });
+    expect(parser.localFilename('My Show - 012 [1080p].mp4')).toMatchObject({ query: 'My Show', episode: 12 });
+    expect(parser.localFilename('A Film 1080p.mp4').episode).toBeNull();
   });
   it('hides only unreached episode names and thumbnails', () => {
     expect(hideEpisode(5, 3, new Set([1, 2]), true)).toBe(true);

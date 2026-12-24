@@ -30,6 +30,7 @@ const queryClient = new QueryClient({
     queries: {
       retry: (count, err) => count < 1 && (err as { code?: string }).code !== 'invalid-input' && (err as { code?: string }).code !== 'not-found',
       refetchOnWindowFocus: false,
+      gcTime: 30 * 60_000, // Keep visited pages in memory so going back is instant.
     },
   },
 });
@@ -58,6 +59,8 @@ const router = createHashRouter([
 ]);
 
 startVfx();
+// Load the pages people open next, and the HLS player, once the first screen is idle.
+globalThis.requestIdleCallback?.(() => void Promise.allSettled([import('./pages/Details'), import('./pages/Watch'), import('./pages/Browse'), import('hls.js')]), { timeout: 4000 });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

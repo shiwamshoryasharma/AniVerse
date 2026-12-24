@@ -6,8 +6,9 @@ import { ErrorState } from '../components/common';
 import { HoverPreview } from '../components/HoverCard';
 import { CardRail, HomeSkeleton, MediaCard, SkeletonCards } from '../components/MediaCard';
 import { cx, formatLabel, pendingRelease, seasonLabel, timeAgo, titleOf } from '../lib/format';
-import { useDismissContinue, useContinue, useHome, useSettings } from '../lib/queries';
+import { useDismissContinue, useContinue, useGenres, useHome, useSettings } from '../lib/queries';
 import { LatestGrid } from '../components/LatestGrid';
+import { TagChip } from '../components/TagChip';
 import { modernWindows } from '../lib/bridge';
 import '../styles/home-startup.css';
 import { coverSize } from '../lib/images';
@@ -16,6 +17,7 @@ export function HomePage() {
   const { data, error, refetch, isLoading } = useHome();
   const { data: cont } = useContinue();
   const dismiss = useDismissContinue();
+  const genres = useGenres(!!data).data?.genres;
   const navigate = useNavigate();
 
   if (error && !data) {
@@ -29,6 +31,7 @@ export function HomePage() {
   return (
     <div className="page home-page">
       {data ? <Hero items={data.spotlight} /> : <HomeSkeleton className="hero" />}
+      {!!genres?.length && <nav className="tag-strip" aria-label="Browse by genre">{genres.map(name => <TagChip key={name} name={name} />)}</nav>}
 
       <div className="home-grid">
         <div style={{ minWidth: 0 }}>
@@ -203,9 +206,7 @@ function Hero({ items }: { items: Media[] }) {
           {current.seasonYear && <span className="chip glass">{current.seasonYear}</span>}
           {current.episodes && <span className="chip glass">{current.episodes} eps</span>}
           {current.genres.slice(0, 3).map((g) => (
-            <span key={g} className="chip glass">
-              {g}
-            </span>
+            <TagChip key={g} name={g} className="glass" />
           ))}
         </div>
         <p className="hero-desc clamp-3">{current.description}</p>

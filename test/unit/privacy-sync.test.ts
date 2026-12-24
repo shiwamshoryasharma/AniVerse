@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { RustWebParser } from '../../app/core/sources/webParser';
 import {expect,it,vi} from 'vitest';
 import {Store} from '../../app/core/db/store';
 import {SettingsService} from '../../app/core/settings';
@@ -9,7 +11,7 @@ function setup(token?:()=>Promise<string>){
  store.saveAccount({provider:'anilist',token:'fixture',refreshToken:null,expiresAt:null,userId:1,userName:'Fixture',avatar:null,lastSyncAt:null,lastError:null});
  const provider:SyncProvider={profile:async()=>({userId:1,userName:'Fixture',avatar:null}),pushEntry:vi.fn(async()=>'done' as const),pushFavourite:vi.fn(async()=>'done' as const),pull:vi.fn(async()=>({entries:[{media,status:'CURRENT' as const,progress:2,score:null,updatedAt:100}],favourites:[media]}))};
  const tokens:TokenSource={token:token??(async()=>'fixture'),rejected:async()=>null,status:()=>({configured:true,signingIn:false,secureStorage:true})};
- return {store,provider,sync:new SyncService(store,{anilist:provider,mal:provider},()=>settings.get(),()=>undefined,tokens)};
+ return {store,provider,sync:new SyncService(store,{anilist:provider,mal:provider},()=>settings.get(),()=>undefined,tokens, new RustWebParser(() => readFileSync('dist/electron/web-parser.wasm')))};
 }
 it('never pulls or pushes while incognito is active',async()=>{
  const {store,provider,sync}=setup();store.enqueueSync('anilist','entry',{mediaId:17,idMal:27});store.setIncognito(true);

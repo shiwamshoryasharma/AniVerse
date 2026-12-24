@@ -9,7 +9,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 html5ever = "=0.40.1"
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 quick-xml = "=0.42.0"
+regex-lite = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2.5"

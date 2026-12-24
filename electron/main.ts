@@ -44,7 +44,7 @@ import { WebsiteMirror } from './cast/websiteMirror';
 import { LanStream, vlcAddresses } from './cast/lanStream';
 import { UpdateService } from './updater';
 import { WorkspaceService } from '../app/core/workspace';
-import { buildWatchPlan, type WatchPlan } from '../app/shared/workspace';
+import type { WatchPlan } from '../app/shared/workspace';
 import { pendingRelease } from '../app/shared/release';
 import { subtitleTextToVtt } from '../app/shared/subtitles';
 import { LocalCollection } from './collection';
@@ -304,13 +304,13 @@ async function bootstrap() {
     () => store.isIncognito(),
     (guest, destination) => navigator.navigationBlocked(guest, destination),
   );
-  const comments = new CommentsService(anilist, apiFetch, store, () => settings.get(), youtube, () => oauthClientIds().mal);
+  const comments = new CommentsService(anilist, apiFetch, store, () => settings.get(), youtube, () => oauthClientIds().mal, webParser);
   const providers = { anilist: new AniListSync(anilist), mal: new MalSync(apiFetch, anilist) };
 
   // Accounts: sign-in in the system browser, back through aniverse:// deep links.
   const broker = new OAuthBroker(oauthClientIds, (url) => shell.openExternal(url, { activate: true }));
   const accounts = new AccountManager(store, broker, providers, apiFetch, oauthClientIds, credentials.secure);
-  const sync = new SyncService(store, providers, () => settings.get(), (e) => emit('sync.status', e), accounts);
+  const sync = new SyncService(store, providers, () => settings.get(), (e) => emit('sync.status', e), accounts, webParser);
   if (!TEST_RUN) registerDeepLinks();
   onDeepLink = (url) => {
     const cb = parseCallback(url);
@@ -343,7 +343,7 @@ async function bootstrap() {
   const protocols = new MediaProtocols(paths.renderer, paths.profileDir,security);
   protocols.install();
   const catalogue=new SourceCatalogue(()=>sessions.sourceList(),sessions,security,protocols.artwork,anilist);
-  const collection = new LocalCollection(store,protocols,()=>mainWindow);
+  const collection = new LocalCollection(store,protocols,()=>mainWindow,webParser);
   const mediaResources = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'build/vendor');
   const chromeCast = new ChromeCast(path.join(paths.dataDir, 'cast-chrome'), undefined, undefined, (message) => emit('app.notice', { level: 'info', message }));
   let cast!: CastService;
@@ -488,7 +488,7 @@ async function bootstrap() {
         const available=details.status==='FINISHED' ? (details.episodes??entry.progress) : details.nextAiring ? Math.max(0,details.nextAiring.episode-1) : entry.progress;
         return {media:entry.media,progress:entry.progress,available,minutes:details.duration??24,estimated:details.duration===null};
       }));
-      const plan=buildWatchPlan(candidates.filter((entry)=>entry!==null),budget,startDate);
+      const plan=webParser.watchPlan(candidates.filter((entry)=>entry!==null),budget,startDate);
       store.setKv('planner:v1',plan); return plan;
     },
     'collection.list': () => collection.list(),

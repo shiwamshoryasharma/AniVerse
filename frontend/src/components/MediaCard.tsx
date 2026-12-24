@@ -1,10 +1,12 @@
-import { BookmarkPlus, CalendarClock, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart, Info, ListVideo, Mic, Play, Star, Subtitles, X } from 'lucide-react';
+import { BookmarkPlus, CalendarClock, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart, Info, ListVideo, Mic, PanelTop, Play, Star, Subtitles, X } from 'lucide-react';
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import type { MediaCard as Media } from '../../../app/shared/types';
-import { call, modernWindows } from '../lib/bridge';
+import { call, modernWindows, platform } from '../lib/bridge';
 import { availableEpisodes, cx, formatLabel, pendingRelease, snapshotOf, titleOf } from '../lib/format';
-import { useSetStatus, useSettings, useToggleFavourite } from '../lib/queries';
+import { keys, useSetStatus, useSettings, useToggleFavourite } from '../lib/queries';
+import { openInTab } from '../lib/pages';
 import { useToast } from '../lib/useToast';
 import { useContextMenu, type MenuItem } from './contextMenuContext';
 import { HoverPreview } from './HoverCard';
@@ -34,6 +36,8 @@ export function MediaCard({ media, to, badge, progress, subtitle, onRemove, audi
   const setStatus = useSetStatus();
   const toggleFav = useToggleFavourite();
   const toast = useToast();
+  const qc = useQueryClient();
+  const prefetch = () => void qc.prefetchQuery({ queryKey: keys.details(media.id), queryFn: () => call('meta.details', { id: media.id }), staleTime: 30 * 60_000 });
   const watchTo = to?.startsWith('/watch/') ? to : `/watch/${media.id}/1`;
 
   const items = (): MenuItem[] => {
@@ -43,6 +47,7 @@ export function MediaCard({ media, to, badge, progress, subtitle, onRemove, audi
         ? { label: release.action, icon: <CalendarClock size={15} />, onSelect: () => navigate(watchTo) }
         : { label: to?.startsWith('/watch/') ? 'Resume' : 'Watch', icon: <Play size={15} />, onSelect: () => navigate(watchTo) },
       { label: 'Details', icon: <Info size={15} />, onSelect: () => navigate(`/anime/${media.id}`) },
+      ...(platform === 'android' ? [] : [{ label: 'Open in new tab', icon: <PanelTop size={15} />, onSelect: () => openInTab(to ?? `/anime/${media.id}`) }]),
       { label: '', separator: true },
       { label: 'Add to Plan to watch', icon: <BookmarkPlus size={15} />, onSelect: () => setStatus.mutate({ media: snap, status: 'PLANNING' }, { onSuccess: () => toast.push({ level: 'success', message: `Added “${title}” to Plan to watch.` }) }) },
       { label: 'Toggle favourite', icon: <Heart size={15} />, onSelect: () => toggleFav.mutate(snap, { onSuccess: (r) => toast.push({ level: 'success', message: r.favourite ? 'Added to favourites.' : 'Removed from favourites.' }) }) },
@@ -55,7 +60,7 @@ export function MediaCard({ media, to, badge, progress, subtitle, onRemove, audi
 
   return (
     <HoverPreview media={media} audioCounts={audioCounts} audioCategory={audioCategory} audioSource={audioSource} watchTo={to?.startsWith('/watch/') ? to : undefined}>
-    <div className="mcard" role="link" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} onContextMenu={(e) => menu.open(e, items(), { title, subtitle: [formatLabel(media.format), media.seasonYear, media.episodes ? `${media.episodes} eps` : null].filter(Boolean).join(' · '), image: media.cover })}>
+    <div className="mcard" role="link" tabIndex={0} onPointerDown={prefetch} onMouseDown={(e) => e.button === 1 && e.preventDefault()} onAuxClick={(e) => e.button === 1 && platform !== 'android' && openInTab(to ?? `/anime/${media.id}`)} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} onContextMenu={(e) => menu.open(e, items(), { title, subtitle: [formatLabel(media.format), media.seasonYear, media.episodes ? `${media.episodes} eps` : null].filter(Boolean).join(' · '), image: media.cover })}>
       <div className="mcard-poster" style={{ backgroundColor: media.coverColor ?? undefined }}>
         {onRemove && (
           <button

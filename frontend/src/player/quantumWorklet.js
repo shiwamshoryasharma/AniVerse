@@ -2,7 +2,8 @@ const supportedChannels = [1, 2, 4, 6, 8];
 
 class QuantumAudioProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
-    return [{ name: 'intensity', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+    return [{ name: 'intensity', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'headphones', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
   }
 
   constructor({ processorOptions }) {
@@ -25,6 +26,7 @@ class QuantumAudioProcessor extends AudioWorkletProcessor {
     if (source.length === 0 || target.length !== 2) return true;
     const frames = target[0].length;
     const channels = source.length;
+    this.dsp.qa_headphones(parameters.headphones[0]);
     for (let offset = 0; offset < frames; offset += this.block) {
       const size = Math.min(this.block, frames - offset);
       if (supportedChannels.includes(channels)) {

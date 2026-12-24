@@ -8,7 +8,7 @@ declare const __ANIVERSE_QUANTUM_GUEST_SCRIPT__: string;
 
 type SiteQuantumState = 'off' | 'waiting' | 'unavailable' | 'active';
 interface SiteQuantumStatus { state: SiteQuantumState }
-interface SiteQuantumInput { action: 'enable' | 'off' | 'level' | 'status'; intensity?: number }
+interface SiteQuantumInput { action: 'enable' | 'off' | 'level' | 'status'; intensity?: number; headphones?: boolean }
 
 const OFF: SiteQuantumStatus = {state:'off'};
 const WAITING: SiteQuantumStatus = {state:'waiting'};
@@ -47,7 +47,7 @@ export class SiteQuantumAudio {
     await this.request(guest,{action:'off'});
   }
 
-  private async perform(guest: WebContents, {action,intensity}: SiteQuantumInput): Promise<SiteQuantumStatus> {
+  private async perform(guest: WebContents, {action,intensity,headphones}: SiteQuantumInput): Promise<SiteQuantumStatus> {
     const previous = this.bindings.get(guest);
     if (guest.isDestroyed()) {
       this.bindings.delete(guest);
@@ -60,7 +60,7 @@ export class SiteQuantumAudio {
     }
     if (previous) {
       const operation = action === 'enable' ? 'resume' : action;
-      const raw = await previous.evaluateBound(`globalThis.__avQuantum?.("${operation}",${intensity ?? 0})`, action === 'enable');
+      const raw = await previous.evaluateBound(`globalThis.__avQuantum?.("${operation}",${intensity ?? 0},${Number(!!headphones)})`, action === 'enable');
       // A loading or unresponsive frame can still own a live graph.
       if (raw === null) return WAITING;
       const state = stateOf(raw);
@@ -71,7 +71,7 @@ export class SiteQuantumAudio {
     if (action !== 'enable') return OFF;
     const target = await ownedPlayerTarget(guest);
     if (!target) return WAITING;
-    const code = '(' + await this.guestAssets() + ')("enable",' + (intensity ?? 0) + ')';
+    const code = '(' + await this.guestAssets() + ')("enable",' + (intensity ?? 0) + ',' + Number(!!headphones) + ')';
     const raw = await target.evaluate(code,true);
     if (raw === null) return WAITING;
     const result = stateOf(raw);

@@ -41,6 +41,14 @@ pub extern "C" fn qa_reset() -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn qa_headphones(on: i32) {
+    // Same single-threaded access rule as qa_reset.
+    if let Some(dsp) = unsafe { (&mut *(&raw mut DSP)).as_mut() } {
+        dsp.set_headphones(on != 0);
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn qa_process(frames: u32, channels: u32, intensity: f32) -> i32 {
     // The host writes input before the call and reads output after it. The fixed
     // linear-memory planes are disjoint and this ABI does not support shared memory.

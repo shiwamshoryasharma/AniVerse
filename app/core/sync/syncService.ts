@@ -2,7 +2,8 @@ import type { AccountInfo, MediaSnapshot, Provider, Settings, SyncReport, SyncSt
 import type { Store, SyncOp } from '../db/store';
 import { AppError, errorMessage, nowSec } from '../util';
 import type { PullResult, RemoteEntry, SyncProvider } from './providers';
-import { reconcile, type EntryState } from './reconcile';
+import type { RustWebParser } from '../sources/webParser';
+import type { EntryState } from './reconcile';
 
 export const PROVIDERS: Provider[] = ['anilist', 'mal'];
 const NAME: Record<Provider, string> = { anilist: 'AniList', mal: 'MyAnimeList' };
@@ -21,7 +22,7 @@ export interface TokenSource {
  * Local-first list sync. Every change is written to SQLite immediately, then
  * queued per connected service and pushed with exponential backoff, so progress
  * survives offline periods and restarts. Two-way mode also pulls each service's
- * list and reconciles it with AniVerse's (newest edit wins, see reconcile.ts).
+ * list and reconciles it with AniVerse's (newest edit wins, see native/web-parser/src/library.rs).
  */
 export class SyncService {
   private running = new Set<Provider>();
@@ -33,6 +34,7 @@ export class SyncService {
     private settings: () => Settings,
     private emit: (e: SyncStatusEvent) => void,
     private tokens: TokenSource,
+    private engine: Pick<RustWebParser, 'reconcile'>,
   ) {}
 
   accounts(): AccountInfo[] {
@@ -208,7 +210,7 @@ export class SyncService {
           const r = remote.get(p)?.get(id);
           if (r) remotes[p] = { state: { status: r.status, progress: r.progress, score: r.score }, updatedAt: r.updatedAt };
         }
-        const plan = reconcile({
+        const plan = this.engine.reconcile({
           local: local ? { state: { status: local.status, progress: local.progress, score: local.score }, updatedAt: local.updatedAt } : { state: null, updatedAt: this.store.getTombstone(id) ?? 0 },
           remotes,
           targets: can,

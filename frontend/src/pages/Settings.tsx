@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Download, Info, KeyRound, LogOut, Palette, Play, RefreshCw, RotateCw, Search, Shield, UserRound, Globe, Link2, X, Cpu, ContactRound, ScrollText } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, KeyRound, LogOut, RefreshCw, RotateCw, Search, Link2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { AccentName, AccountInfo, DeepPartial, Provider, Settings, SourceInfo } from '../../../app/shared/types';
@@ -18,19 +18,8 @@ import { call, errorText, isAniVerse2, modernWindows } from '../lib/bridge';
 import { cx, timeAgo } from '../lib/format';
 import { keys, useAccounts, useAdblockStats, useAppInfo, useSettings, useSources, useUpdateSettings, useUpdateSource, useUpdateState } from '../lib/queries';
 import { useToast } from '../lib/useToast';
+import { SECTIONS } from '../lib/pages';
 
-const SECTIONS = [
-  { id: 'general', label: 'Profile & appearance', icon: ContactRound, group: 'Personalize', desc: 'Your profile, accent colour, fonts, density and language.', keys: 'avatar name accent font density language title adult spoiler motion layout' },
-  { id: 'themes', label: 'Interface themes', icon: Palette, group: 'Personalize', desc: 'Pick a premium look and save your own presets.', keys: 'style classic aurora paper midnight preset theme dark light holiday christmas snow new year' },
-  { id: 'player', label: 'Player', icon: Play, group: 'Playback', desc: 'Quality, audio, subtitles, downloads and upscaling.', keys: 'quality autoplay subtitles skip download folder quantum audio' },
-  { id: 'graphics', label: 'Graphics & GPU', icon: Cpu, group: 'Playback', desc: 'Hardware acceleration and rendering options.', keys: 'gpu hardware acceleration webgl anime4k upscale' },
-  { id: 'sources', label: 'Sources', icon: Globe, group: 'Library & sync', desc: 'Manage the websites AniVerse can open.', keys: 'sites websites search template discover enable' },
-  { id: 'accounts', label: 'Accounts & sync', icon: UserRound, group: 'Library & sync', desc: 'AniList and MyAnimeList sign-in and two-way sync.', keys: 'anilist myanimelist mal login connect' },
-  { id: 'drive', label: 'Google Drive sync', icon: RefreshCw, group: 'Library & sync', desc: 'Back up app data to your own Drive.', keys: 'backup restore google drive' },
-  { id: 'privacy', label: 'Privacy & blocking', icon: Shield, group: 'Safety & info', desc: 'Ad blocking, incognito and tracking protection.', keys: 'adblock incognito tracking history private' },
-  { id: 'changelog', label: 'Changelog', icon: ScrollText, group: 'Safety & info', desc: 'What changed in each release.', keys: 'release notes updates version' },
-  { id: 'about', label: 'About', icon: Info, group: 'Safety & info', desc: 'Version, updates, licences and disclaimer.', keys: 'version update licence legal' },
-] as const;
 const GROUPS = ['Personalize', 'Playback', 'Library & sync', 'Safety & info'] as const;
 
 const ACCENTS: [AccentName, string, string][] = [

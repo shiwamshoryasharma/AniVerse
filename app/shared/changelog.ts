@@ -5,6 +5,18 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.9.0',date:'2026-12-24',title:'A 3D companion, tabs and faster search',
+   summary:'Meet a 3D chibi with moods of her own, move around with tabs and a start menu, and find anime by tag.',
+   items:[
+    {kind:'added',icon:'sparkles',title:'3D chibi companion',description:'She walks, works, reads and naps along the bottom of the window. Poke, pat, pick up or throw her: she gets happy or angry and remembers how you treat her. Everything stays on this PC.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'added',icon:'layout',title:'Tabs, start menu and history buttons',description:'Open pages in tabs, go Back and Forward to the same scroll position, and reach every page and setting from the start menu.'},
+    {kind:'added',icon:'sparkles',title:'Tags and search filters',description:'Pick a genre or tag to browse it. Search shows loaded titles at once and understands filters such as genre, year and format.',action:{label:'Open Browse',path:'/browse'}},
+    {kind:'added',icon:'layout',title:'New themes and interface styles',description:'Sakura Night, Neo-Tokyo, Golden Hour and Deep Sea themes, plus 3D depth, Manga ink and Soft glass styles.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'improved',icon:'sparkles',title:'8D headphone sound',description:'Quantum Audio adds an 8D surround mode for headphones with light, crisp bass.'},
+    {kind:'improved',icon:'history',title:'Faster first start and player',description:'The first start shows Home sooner, and the player and source connections are prepared ahead of time.'},
+    {kind:'improved',icon:'fix',title:'More work in Rust',description:'Comment and video-title handling, list sync decisions and the watch planner now run in the Rust module.'},
+    {kind:'fixed',icon:'shield',title:'Security update',description:'Updated Electron, the updater, the installer tools and the Rust libraries to patched versions.'},
+   ]},
   {version:'2.8.0',date:'2026-12-12',title:'Snow, fireworks and clearer 8D audio',
    summary:'Seasonal scenes, cleaner poster cards, sharper headphone audio and a simpler update panel.',
    items:[
