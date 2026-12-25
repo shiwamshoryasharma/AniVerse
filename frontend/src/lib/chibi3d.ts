@@ -1,11 +1,13 @@
-import { BackSide, BoxGeometry, BufferAttribute, CanvasTexture, Color, Euler, FrontSide, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, type Bone, type BufferGeometry } from 'three';
+import { BackSide, CanvasTexture, Euler, FrontSide, Group, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, SkinnedMesh, SRGBColorSpace, Vector3, WebGLRenderer, type Bone, type BufferGeometry } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import model from '../assets/chibi.glb?url';
-import type { Act, Look } from './chibiMind';
+import { growHair } from './chibiHair';
+import type { Act, Look, Outfit } from './chibiMind';
+import { GRIP, pose, type Reach, type V3 } from './chibiPose';
 
-/* Draws the chibi made by scripts/make-chibi.py: cel shading with an ink outline, a painted face, poses blended
-   between activities, and hair, ribbons and cowlick that swing with real inertia. */
+/* Draws the chibi made by scripts/make-chibi.py: cel shading with an ink outline, a painted face, seven outfits and
+   their props, limbs that bend to reach what chibiPose asks for, and hair, ribbons and coat tails with real inertia. */
 
 /** The model's corner alpha says what a surface is: hair, cloth, skin or glowing trim. */
 const TOON = {
@@ -22,9 +24,9 @@ void main() {
   #include <skinning_vertex>
   #include <project_vertex>
   n = normalize(transformedNormal); eye = -mvPosition.xyz;
-  if (ink > 0.) { n = -n; gl_Position.xy += normalize(n.xy + 1e-5) * ink * gl_Position.w * min(1., length(n.xy) * 1.6); }
+  if (ink > 0.) { n = -n; gl_Position.xy += normalize(n.xy + 1e-5) * ink * (tint.a > .6 && tint.a < .8 ? .6 : 1.) * gl_Position.w * min(1., length(n.xy) * 1.6); }
 }`,
-  fragmentShader: `varying vec4 paint; varying vec2 strand; varying vec3 n, eye; uniform float ink; uniform vec3 mood;
+  fragmentShader: `varying vec4 paint; varying vec2 strand; varying vec3 n, eye; uniform float ink; uniform vec3 mood, first, second;
 float hash(float a) { return fract(sin(a * 91.7) * 4375.5); }
 /* Fine strand lines and a jagged band of light, drawn from the strand's own coordinates so they stay sharp. */
 vec3 comb(vec3 c) {
@@ -41,6 +43,7 @@ vec3 comb(vec3 c) {
 void main() {
   bool hair = paint.a < .3, skin = paint.a > .6 && paint.a < .8, glow = paint.a > .9; vec3 c = paint.rgb;
   if (ink > 0.) { gl_FragColor = vec4(skin ? vec3(.45, .2, .26) : hair ? mix(vec3(.2, .17, .36), c * .35, .3) : vec3(.035, .035, .1), 1.); return; }
+  if (glow && max(c.b, max(c.r, c.g)) - min(c.b, min(c.r, c.g)) > .3) c = mix(first, second, smoothstep(.78, .46, c.g)); // each outfit has its own two lights
   if (hair) c = comb(c); vec3 N = normalize(n), E = normalize(eye), L = normalize(vec3(-.42, .72, .62));
   float light = dot(N, L), edge = 1. - max(0., dot(N, E));
   vec3 shade = skin ? vec3(1., .82, .81) : hair ? vec3(.8, .76, .97) : glow ? vec3(.62, .72, .98) : vec3(.62, .6, .8);
@@ -52,50 +55,19 @@ void main() {
   gl_FragColor = vec4(skin ? c * mood : c, 1.);
 }`,
 };
-const toon = (ink = 0) => new ShaderMaterial({ ...TOON, side: ink ? BackSide : FrontSide, uniforms: { ink: { value: ink }, mood: { value: new Vector3(1, 1, 1) } } });
+const toon = (ink = 0) => new ShaderMaterial({ ...TOON, side: ink ? BackSide : FrontSide, uniforms: { ink: { value: ink }, mood: { value: new Vector3(1, 1, 1) }, first: { value: new Vector3() }, second: { value: new Vector3() } } });
+/** What she wears besides her outfit, its two lights, and whether a hat covers her cowlick. */
+const WEAR: Record<Outfit, { with: string[]; first: V3; second: V3; hat?: boolean }> = {
+  casual: { with: ['Casual', 'Headset', 'Ears'], first: [0.05, 0.82, 1], second: [0.1, 0.42, 0.98] }, hacker: { with: ['Hacker', 'Headset', 'Ears'], first: [0.2, 1, 0.45], second: [0.05, 0.66, 0.42] },
+  mage: { with: ['Mage'], first: [0.35, 0.8, 1], second: [0.38, 0.4, 1] }, sword: { with: ['Sword'], first: [1, 0.36, 0.34], second: [0.86, 0.12, 0.26] }, doctor: { with: ['Doctor'], first: [0.25, 0.86, 0.8], second: [1, 0.45, 0.62] },
+  witch: { with: ['Witch'], first: [0.76, 0.5, 1], second: [0.55, 0.2, 0.92], hat: true }, martial: { with: ['Martial'], first: [1, 0.66, 0.2], second: [1, 0.36, 0.16] },
+};
 
 type Spring = { bone: Bone; rest: Quaternion; axis: Vector3; length: number; stiff: number; now: Vector3; was: Vector3 };
-type Turn = [number, number, number];
-const REST: Turn = [0, 0, 0];
-const flip = (side: number) => side ? 'R' : 'L';
-
-/** One frame of an activity: joint angles in body space (x nods, y turns, z tilts), plus height and facing. */
-function pose(act: Act, t: number, look: Look) {
-  const p: Record<string, Turn> = {}, breathe = Math.sin(t * 2.2);
-  let rise = 0, prop = '';
-  /** lift raises an arm sideways, swing brings it forward, bend closes the elbow. */
-  const arm = (side: number, lift: number, swing = 0, bend = 0.25, twist = 0) => { const s = side ? -1 : 1; p['arm' + flip(side)] = [-swing, twist * s, lift * s]; p['fore' + flip(side)] = [-bend, -bend * 0.35 * s, 0]; };
-  const leg = (side: number, swing = 0, bend = 0, out = 0) => { const s = side ? -1 : 1; p['leg' + flip(side)] = [-swing, 0, out * s]; p['shin' + flip(side)] = [bend, 0, 0]; p['foot' + flip(side)] = [Math.max(-0.4, (swing - bend) * 0.4), 0, 0]; };
-  arm(0, -0.3 + breathe * 0.02); arm(1, -0.3 + breathe * 0.02); leg(0); leg(1);
-  p.spine = [breathe * 0.012, 0, 0]; p.head = [-look.y * 0.32, look.x * 0.6, Math.sin(t * 0.9) * 0.03];
-  const head = (x: number, y: number, z: number) => { p.head = [p.head[0] + x, p.head[1] + y, p.head[2] + z]; };
-  const stride = (rate: number, reach: number, lean: number) => { const c = Math.sin(t * rate); leg(0, c * reach, Math.max(0, -Math.cos(t * rate)) * reach * 1.5); leg(1, -c * reach, Math.max(0, Math.cos(t * rate)) * reach * 1.5); arm(0, -0.5, -c * reach, 0.5 + reach * 0.9); arm(1, -0.5, c * reach, 0.5 + reach * 0.9); p.spine = [lean, c * 0.12, 0]; p.hips = [0, -c * 0.1, 0]; rise = Math.abs(Math.cos(t * rate)) * reach * 0.09; head(-lean * 0.7, 0, 0); };
-  const sit = () => { rise = -1.08; leg(0, 1.56, 0.12, 0.1); leg(1, 1.56, 0.12, 0.1); };
-  switch (act) {
-    case 'walk': stride(8, 0.5, 0.06); break;
-    case 'run': stride(14, 0.95, 0.24); break;
-    case 'wave': arm(0, 0.8, 0, 0.3, -0.75); p.foreL = [0, 0, 0.55 + Math.sin(t * 11) * 0.45]; head(0, 0, 0.12); break;
-    case 'cheer': rise = Math.abs(Math.sin(t * 7)) * 0.16; arm(0, 1.15, 0, 0.1, -0.6); arm(1, 1.15, 0, 0.1, -0.6); leg(0, 0, rise * 3, 0.12); leg(1, 0, rise * 3, 0.12); break;
-    case 'dance': { const b = Math.sin(t * 6); p.hips = [0, b * 0.25, b * 0.1]; p.spine = [0, -b * 0.3, -b * 0.14]; head(0, 0, b * 0.18); arm(0, 0.2 + b * 0.7, 0.6, 1.1); arm(1, 0.2 - b * 0.7, 0.6, 1.1); leg(0, Math.max(0, b) * 0.35, Math.max(0, b) * 0.7, 0.08); leg(1, Math.max(0, -b) * 0.35, Math.max(0, -b) * 0.7, 0.08); rise = Math.abs(b) * 0.03; break; }
-    case 'sit': sit(); p.legL[0] -= Math.sin(t * 3) * 0.12; p.legR[0] += Math.sin(t * 3) * 0.12; arm(0, -0.5, -0.35, 0.1); arm(1, -0.5, -0.35, 0.1); head(0, 0, Math.sin(t * 1.5) * 0.08); break;
-    case 'work': sit(); prop = 'laptop'; arm(0, -0.55, 0.75 + Math.sin(t * 17) * 0.05, 0.75); arm(1, -0.55, 0.75 + Math.sin(t * 17 + 2) * 0.05, 0.75); head(0.28, 0, Math.sin(t * 1.2) * 0.04); break;
-    case 'read': sit(); prop = 'book'; arm(0, -0.45, 0.95, 0.85); arm(1, -0.45, 0.95, 0.85); head(0.24, Math.sin(t * 0.8) * 0.12, 0); break;
-    case 'sleep': sit(); p.spine = [0.12 + breathe * 0.03, 0, 0]; head(0.42 + Math.sin(t * 1.1) * 0.05, 0, 0.2); arm(0, -0.62, 0.5, 0.7); arm(1, -0.62, 0.5, 0.7); break;
-    case 'stretch': { const s = Math.min(1, (Math.sin(t * 1.6) + 1) * 0.7); arm(0, 1.4 * s, 0.1, 0.1); arm(1, 1.4 * s, 0.1, 0.1); p.spine = [-0.18 * s, 0, 0]; head(-0.2 * s, 0, 0); rise = 0.02 * s; break; }
-    case 'think': arm(0, -0.4, 1.0, 1.9); arm(1, -0.55, 0.75, 1.2); head(-0.1, 0.15, 0.16); break;
-    case 'shy': arm(0, -0.4, 0.95, 1.75); arm(1, -0.4, 0.95, 1.75); p.hips = [0, Math.sin(t * 5) * 0.14, 0]; head(0.16, 0.2, 0.14); leg(1, 0.1, 0.3); break;
-    case 'giggle': arm(0, -0.4, 0.95, 1.7); arm(1, -0.6, 0.3, 0.6); rise = Math.abs(Math.sin(t * 18)) * 0.012; p.spine = [0.1, 0, Math.sin(t * 18) * 0.02]; head(0, 0, 0.12); break;
-    case 'pout': arm(0, -0.5, 0.85, 1.6); arm(1, -0.5, 0.85, 1.6); head(-0.05, -0.55, -0.08); break;
-    case 'stomp': { const s = Math.max(0, Math.sin(t * 9)); leg(0, s * 0.9, s * 1.1); arm(0, -0.55, -0.3, 0.5); arm(1, -0.55, -0.3, 0.5); p.spine = [0.16, 0, Math.sin(t * 26) * 0.015]; head(0.05, 0, Math.sin(t * 26) * 0.03); break; }
-    case 'sulk': sit(); arm(0, -0.5, 1.0, 1.3); arm(1, -0.5, 1.0, 1.3); p.legL = [-2.0, 0, 0.06]; p.legR = [-2.0, 0, -0.06]; p.shinL = p.shinR = [1.5, 0, 0]; head(0.35, 0, 0); break;
-    case 'flinch': arm(0, 0.5, 0.3, 0.8); arm(1, 0.5, 0.3, 0.8); p.spine = [-0.18, 0, 0]; leg(0, 0.4, 0.8); rise = 0.05; break;
-    case 'held': arm(0, 0.75 + Math.sin(t * 9) * 0.25, 0, 0.3); arm(1, 0.75 - Math.sin(t * 9) * 0.25, 0, 0.3); leg(0, Math.sin(t * 8) * 0.5, 0.5); leg(1, -Math.sin(t * 8) * 0.5, 0.5); break;
-    case 'fall': arm(0, 1.3 + Math.sin(t * 24) * 0.2, 0, 0.1); arm(1, 1.3 - Math.sin(t * 24) * 0.2, 0, 0.1); leg(0, 0.5, 0.7, 0.2); leg(1, -0.2, 0.7, 0.2); break;
-    case 'dizzy': sit(); p.spine = [0.05, 0, Math.sin(t * 4) * 0.14]; p.head = [Math.cos(t * 4) * 0.14, 0, Math.sin(t * 4) * 0.2]; arm(0, -0.4, -0.2, 0.2); arm(1, -0.4, -0.2, 0.2); break;
-    default: { const s = Math.sin(t * 1.1); p.hips = [0, 0, s * 0.035]; p.spine = [breathe * 0.012, 0, -s * 0.05]; }
-  }
-  return { p, rise, prop };
-}
+type Joint = { bone: Bone; rest: Quaternion; space: Quaternion; back: Quaternion; now: Vector3 };
+/** A two-bone limb: how long its halves are, and the place, pole and hold it is moving to. */
+type Limb = { bones: Bone[]; a: number; b: number; at: Vector3; pole: Vector3; hold: Quaternion; grip: number; firm: number; twist: number };
+const REST: V3 = [0, 0, 0], SIDES = ['L', 'R'], POP = 9;
 
 const W = 768, H = 538;
 /** Paints eyes, brows, cheeks and mouth. Every value is eased by the caller, so expressions melt into each other. */
@@ -150,46 +122,84 @@ function face(c: CanvasRenderingContext2D, f: Look & { t: number }) {
   c.restore();
 }
 
-export interface Frame { act: Act; time: number; dt: number; turn: number; spin: number; squash: number; moved: [number, number]; look: Look; still?: boolean }
+export interface Frame { act: Act; time: number; dt: number; turn: number; spin: number; squash: number; moved: [number, number]; walked: number; speed: number; outfit: Outfit; look: Look; still?: boolean }
 /** World units covered by the canvas height, and where her feet stand above its lower edge. */
-export const VIEW = 4.05, FEET = 0.34;
+export const VIEW = 4.61, FEET = 0.34;
+const MIDDLE = 1.6;
 
 export async function chibi(canvas: HTMLCanvasElement) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   const { scene: rig } = await new GLTFLoader().loadAsync(model);
   const scene = new Scene(), root = new Group(), camera = new PerspectiveCamera(18, canvas.width / canvas.height, 1, 30);
   camera.position.set(0, VIEW / 2 - FEET, VIEW / 2 / Math.tan(Math.PI * 9 / 180)); scene.add(root); root.add(rig); rig.updateMatrixWorld(true);
-  const skins: SkinnedMesh[] = []; rig.traverse(item => { if (item instanceof SkinnedMesh) skins.push(item); });
-  const body = skins.find(item => item.name === 'Chibi')!, sheet = skins.find(item => item.name === 'Face')!, fill = toon(), line = toon(0.0085);
-  body.geometry.setAttribute('tint', body.geometry.getAttribute('color')); body.geometry.setAttribute('lay', body.geometry.getAttribute('uv')); body.material = fill; body.frustumCulled = sheet.frustumCulled = false;
-  const outline = new SkinnedMesh(body.geometry, line); outline.bind(body.skeleton, body.bindMatrix); outline.frustumCulled = false; body.parent!.add(outline);
+  const skins: SkinnedMesh[] = [], fill = toon(), line = toon(0.0065); rig.traverse(item => { if (item instanceof SkinnedMesh) skins.push(item); });
+  const body = skins.find(item => item.name === 'Core')!, sheet = skins.find(item => item.name === 'Face')!;
+  const worn: Record<string, SkinnedMesh[]> = {};
+  for (const skin of skins) {
+    skin.frustumCulled = false; if (skin === sheet) continue;
+    const shape = skin.geometry; shape.setAttribute('tint', shape.getAttribute('color')); shape.setAttribute('lay', shape.getAttribute('uv')); skin.material = fill;
+    const outline = new SkinnedMesh(shape, line); outline.bind(skin.skeleton, skin.bindMatrix); outline.frustumCulled = false; skin.parent!.add(outline); worn[skin.name] = [skin, outline];
+  }
+  let guides = ''; rig.traverse(item => { guides ||= item.userData.guides ?? ''; });
+  const locks = growHair(JSON.parse(guides), body.skeleton, body.bindMatrix); body.parent!.add(...locks.hair);
   const paper = document.createElement('canvas'); paper.width = W; paper.height = H;
   const ink = paper.getContext('2d', { willReadFrequently: true })!, texture = new CanvasTexture(paper); texture.colorSpace = SRGBColorSpace; texture.flipY = false; texture.anisotropy = 4;
   sheet.material = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
-  const box = (size: Turn, place: Turn, colour: string, alpha: number, tilt = 0) => {
-    const shape: BufferGeometry = new BoxGeometry(...size), rgb = new Color(colour).convertLinearToSRGB(), n = shape.getAttribute('position').count;
-    shape.setAttribute('lay', shape.getAttribute('uv')); shape.setAttribute('tint', new BufferAttribute(new Float32Array(Array.from({ length: n }, () => [rgb.r, rgb.g, rgb.b, alpha]).flat()), 4)); shape.rotateX(tilt).translate(...place);
-    const part = new Group(); part.add(new Mesh(shape, fill), new Mesh(shape, line)); return part;
-  };
-  const props: Record<string, Group> = { laptop: new Group(), book: new Group() };
-  props.laptop.add(box([0.6, 0.03, 0.38], [0, 0.4, 0.78], '#d9d6ee', 0.4), box([0.6, 0.34, 0.025], [0, 0.55, 0.98], '#d9d6ee', 0.4, 0.28), box([0.1, 0.1, 0.004], [0, 0.56, 0.995], '#3ad4ff', 1, 0.28));
-  props.book.add(box([0.24, 0.33, 0.03], [0.125, 1.0, 0.62], '#2a63e8', 0.4, -0.5), box([0.24, 0.33, 0.03], [-0.125, 1.0, 0.62], '#2a63e8', 0.4, -0.5), box([0.42, 0.29, 0.03], [0, 1.02, 0.6], '#ffffff', 0.4, -0.5));
-  for (const item of Object.values(props)) { item.visible = false; root.add(item); }
+  /** Every prop is built once and shown as often as a pose asks for it. */
+  const shapes: Record<string, BufferGeometry> = {}, stock: Record<string, { items: Group[]; size: number }> = {};
+  for (const item of [...rig.children, ...rig.children.flatMap(child => child.children)]) if (item instanceof Mesh && item.name.startsWith('Prop_')) { const shape = item.geometry; shape.setAttribute('tint', shape.getAttribute('color')); shape.setAttribute('lay', shape.getAttribute('uv')); shapes[item.name.slice(5)] = shape; item.visible = false; }
+  function thing(name: string, index: number) {
+    const shelf = stock[name] ??= { items: [], size: 0 };
+    while (shelf.items.length <= index) { const made = new Group(); made.add(new Mesh(shapes[name], fill), new Mesh(shapes[name], line)); for (const part of made.children) part.frustumCulled = false; made.matrixAutoUpdate = false; root.add(made); shelf.items.push(made); }
+    return shelf.items[index];
+  }
 
-  const joints: Record<string, { bone: Bone; rest: Quaternion; space: Quaternion; back: Quaternion; now: Vector3 }> = {}, springs: Spring[] = [];
+  const joints: Record<string, Joint> = {}, springs: Spring[] = [];
   const all = Object.fromEntries(body.skeleton.bones.map(bone => [bone.name, bone]));
   for (const bone of body.skeleton.bones) {
-    const space = bone.parent!.getWorldQuaternion(new Quaternion()), loose = /^(hair|ribbon|ahoge)/.exec(bone.name)?.[1];
+    const space = bone.parent!.getWorldQuaternion(new Quaternion()), loose = /^(hair|ribbon|ahoge|coat)/.exec(bone.name)?.[1];
     if (!loose) { joints[bone.name] = { bone, rest: bone.quaternion.clone(), space, back: space.clone().invert(), now: new Vector3() }; continue; }
-    const next = bone.children[0], reach = next ? next.position.clone() : new Vector3(0, loose === 'hair' ? 0.26 : 0.29, 0);
+    const next = bone.children[0], reach = next ? next.position.clone() : new Vector3(0, loose === 'hair' ? 0.26 : loose === 'coat' ? 0.4 : 0.29, 0);
     const end = bone.localToWorld(reach.clone());
-    springs.push({ bone, rest: bone.quaternion.clone(), axis: reach.clone().normalize(), length: reach.length(), stiff: loose === 'hair' ? 0.05 : loose === 'ahoge' ? 0.3 : 0.11, now: end.clone(), was: end.clone() });
+    springs.push({ bone, rest: bone.quaternion.clone(), axis: reach.clone().normalize(), length: reach.length(), stiff: loose === 'hair' ? 0.05 : loose === 'ahoge' ? 0.3 : loose === 'coat' ? 0.07 : 0.11, now: end.clone(), was: end.clone() });
   }
   const hips = all.hips, high = hips.position.clone(), upright = new Quaternion(), a = new Vector3(), b = new Vector3(), q = new Quaternion(), r = new Quaternion(), e = new Euler();
   const shown: Look = { x: 0, y: 0, open: 1, smile: 0, anger: 0, sad: 0, blush: 0, wide: 0, mouth: 0.6, gape: 0, wink: 0, eyes: 'normal' };
-  let rise = 0, width = 0, height = 0, drawn = '';
+  const born = Object.fromEntries(body.skeleton.bones.map(bone => [bone.name, { at: bone.getWorldPosition(new Vector3()), way: bone.getWorldQuaternion(new Quaternion()), undo: bone.matrixWorld.clone().invert() }]));
+  const limb = (names: string[]): Limb => { const [top, mid, end] = names.map(name => born[name].at); return { bones: names.map(name => all[name]), a: top.distanceTo(mid), b: mid.distanceTo(end), at: end.clone(), pole: new Vector3(0, 0, 1), hold: new Quaternion(), grip: 0, firm: 0, twist: 0 }; };
+  const arms = SIDES.map(s => limb(['arm' + s, 'fore' + s, 'hand' + s])), legs = SIDES.map(s => limb(['leg' + s, 'shin' + s, 'foot' + s]));
+  /** The hand at rest: where its fingers point, where its palm faces, and the axis each finger folds about. */
+  const palms = SIDES.map((_, side) => { const x = side ? -1 : 1, aim = new Vector3(0.555 * x, -0.515, 0.02).normalize(), wide = new Vector3(-0.68 * x, -0.73, 0.05).normalize(), palm = new Vector3(0, 0, -1), thumb = aim.clone().multiplyScalar(0.084).addScaledVector(wide, 0.07).normalize(); return { aim, palm, fold: aim.clone().cross(palm).normalize(), oppose: thumb.cross(palm.clone().multiplyScalar(0.8).addScaledVector(wide, -0.6)).normalize() }; });
+  const frame3 = (x: Vector3, y: Vector3, into: Matrix4) => { const X = x.clone().normalize(), Z = X.clone().cross(y).normalize(); return into.makeBasis(X, Z.clone().cross(X), Z); };
+  const wrists = palms.map((p, side) => new Quaternion().setFromRotationMatrix(frame3(p.aim, p.palm, new Matrix4())).invert().multiply(born['hand' + SIDES[side]].way));
+  const curls = SIDES.map(() => [0, 0, 0, 0, 0]), hipAt = new Vector3(), m = new Matrix4(), n = new Matrix4(), c = new Vector3(), d = new Vector3(), u = new Quaternion(), w = new Quaternion();
+  let settle = 1, doing: Act = 'idle', dressed: Outfit | '' = '', width = 0, height = 0, drawn = '';
   hips.parent!.getWorldQuaternion(upright).invert();
+
+  /** Turns a bone by a rotation given in body space. */
+  const twirl = (bone: Bone, by: Quaternion) => { const parent = bone.parent!.getWorldQuaternion(w); bone.quaternion.premultiply(parent.clone().invert().multiply(by).multiply(parent)); bone.updateMatrixWorld(true); };
+  const place = (bone: Bone, into: Vector3) => into.setFromMatrixPosition(bone.matrixWorld);
+  /** Inverse kinematics: bends elbow or knee so the limb's end reaches its goal, then turns the hand or foot to its hold. */
+  function stretch(part: Limb, goal: Reach | null, ease: number, hold: Quaternion | null, free: number) {
+    const [top, mid, end] = part.bones, from = part.grip < 0.02;
+    if (goal) { if (from) part.at.copy(place(end, a)); part.at.lerp(a.fromArray(goal.at), from ? 1 : ease); part.pole.lerp(a.fromArray(goal.pole).normalize(), from ? 1 : ease); }
+    if (hold) part.hold.slerp(hold, part.firm < 0.02 ? 1 : ease);
+    part.grip += ((goal ? goal.pull ?? 1 : 0) - part.grip) * ease; part.firm += ((hold ? 1 : 0) - part.firm) * ease; part.twist += (free - part.twist) * ease;
+    if (part.grip > 0.01) {
+      const base = place(top, new Vector3()), knee = place(mid, new Vector3()), tail = place(end, new Vector3()), aim = tail.clone().lerp(part.at, part.grip).sub(base), far = Math.min(part.a + part.b - 0.004, Math.max(Math.abs(part.a - part.b) + 0.02, aim.length())); aim.normalize();
+      const out = knee.clone().sub(base).normalize().lerp(part.pole, part.grip); out.addScaledVector(aim, -out.dot(aim)).normalize();
+      const cos = Math.min(1, Math.max(-1, (part.a * part.a + far * far - part.b * part.b) / (2 * part.a * far))), bend = aim.clone().multiplyScalar(part.a * cos).addScaledVector(out, part.a * Math.sqrt(1 - cos * cos));
+      twirl(top, u.setFromUnitVectors(knee.sub(base).normalize(), bend.clone().normalize()));
+      place(mid, knee); place(end, tail); twirl(mid, u.setFromUnitVectors(tail.sub(knee).normalize(), aim.multiplyScalar(far).sub(bend).normalize()));
+    }
+    const axis = place(end, c).sub(place(mid, d)).normalize();
+    if (part.twist) { twirl(mid, u.setFromAxisAngle(axis, part.twist * 0.5 * (1 - part.firm))); twirl(end, u.setFromAxisAngle(axis, part.twist * 0.5 * (1 - part.firm))); }
+    if (part.firm < 0.01) return;
+    const by = part.hold.clone().multiply(end.getWorldQuaternion(q).invert()), roll = axis.dot(d.set(by.x, by.y, by.z)), length = Math.hypot(roll, by.w) || 1; // the forearm shares the hand's roll
+    if (part.bones[1].name.startsWith('fore')) twirl(mid, u.set(0, 0, 0, 1).slerp(r.set(axis.x * roll / length, axis.y * roll / length, axis.z * roll / length, by.w / length), part.firm * 0.5));
+    twirl(end, u.set(0, 0, 0, 1).slerp(by.copy(part.hold).multiply(end.getWorldQuaternion(q).invert()), part.firm));
+  }
 
   function sway({ moved, dt }: Frame) {
     const step = Math.min(2, dt * 60);
@@ -199,6 +209,7 @@ export async function chibi(canvas: HTMLCanvasElement) {
       const x = s.now.x, y = s.now.y, z = s.now.z, drag = 0.9 ** step;
       s.now.set(x - moved[0] + (x - s.was.x) * drag, y - moved[1] + (y - s.was.y) * drag, z + (z - s.was.z) * drag); s.was.set(x - moved[0], y - moved[1], z);
       s.now.addScaledVector(aim, s.stiff * s.length * step).y -= 0.0016 * step;
+      if (s.now.y < 0.05 && s.bone.name.startsWith('coat')) s.now.y = 0.05; // tails lie on the floor when she sits
       s.now.sub(base).setLength(s.length); // keep the strand's length, then turn the bone towards it
       if (s.now.dot(aim) < s.length * -0.2) s.now.addScaledVector(aim, s.length).setLength(s.length);
       r.setFromUnitVectors(aim, b.copy(s.now).normalize()); s.now.add(base);
@@ -208,23 +219,44 @@ export async function chibi(canvas: HTMLCanvasElement) {
   }
 
   return {
-    resize(w: number, h: number, ratio: number) { if (w === width && h === height) return; [width, height] = [w, h]; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); },
+    resize(w: number, h: number, ratio: number) { if (w === width && h === height) return; [width, height] = [w, h]; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); locks.focus(2 * Math.tan(Math.PI * 9 / 180) / h / ratio); },
     render(frame: Frame) {
-      const { act, time, dt, look, still } = frame, next = pose(act, still ? 0.4 : time, shown), ease = still ? 1 : 1 - Math.exp(-dt * 13);
-      for (const key of Object.keys(shown) as (keyof Look)[]) if (key === 'eyes') shown.eyes = look.eyes; else shown[key] += (look[key] - shown[key]) * (key === 'open' ? Math.min(1, ease * 2.4) : ease);
+      const { act, time, dt, look, still, outfit } = frame; if (act !== doing) { doing = act; settle = 0; } settle += dt;
+      const rate = 9 + 21 * Math.min(1, settle / 0.45), ease = still ? 1 : 1 - Math.exp(-dt * rate), calm = still ? 1 : 1 - Math.exp(-dt * 13), next = pose(act, { time: still ? 0.4 : time, walked: frame.walked, speed: frame.speed, look: shown });
+      if (outfit !== dressed) { dressed = outfit; const wear = WEAR[outfit]; for (const [name, parts] of Object.entries(worn)) for (const part of parts) part.visible = name === 'Core' || wear.with.includes(name); for (const paint of [fill, line]) { paint.uniforms.first.value.fromArray(wear.first); paint.uniforms.second.value.fromArray(wear.second); } }
+      for (const key of Object.keys(shown) as (keyof Look)[]) if (key === 'eyes') shown.eyes = look.eyes; else shown[key] += (look[key] - shown[key]) * (key === 'open' ? Math.min(1, calm * 2.4) : calm);
+      root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.set(1, 1, 1);
+      hipAt.lerp(a.set(0, next.rise, next.push), ease); hips.position.copy(high).add(a.copy(hipAt).applyQuaternion(upright));
       for (const [name, joint] of Object.entries(joints)) {
-        joint.now.lerp(a.fromArray(next.p[name] ?? REST), ease); q.setFromEuler(e.set(joint.now.x, joint.now.y, joint.now.z));
+        joint.now.lerp(a.fromArray(next.turn[name] ?? REST), ease); q.setFromEuler(e.set(joint.now.x, joint.now.y, joint.now.z));
         joint.bone.quaternion.copy(joint.back).multiply(q).multiply(joint.space).multiply(joint.rest);
       }
-      rise += (next.rise - rise) * ease; hips.position.copy(high).add(a.set(0, rise, 0).applyQuaternion(upright));
-      root.rotation.set(0, frame.turn, frame.spin, 'ZYX'); root.scale.set(1 - frame.squash * 0.5, 1 + frame.squash, 1 - frame.squash * 0.5);
-      for (const [name, item] of Object.entries(props)) item.visible = name === next.prop;
+      for (const side of [0, 1]) next.curl[side].forEach((bend, k) => { // two joints per finger, the thumb across the palm
+        const now = curls[side][k] += (bend - curls[side][k]) * ease, { fold, oppose } = palms[side];
+        for (const part of [0, 1]) { const joint = joints[`finger${SIDES[side]}${k}${part}`]; q.setFromAxisAngle(k === 4 ? oppose : fold, now * (k === 4 ? 0.75 : part ? 1.55 : 1.35)); joint.bone.quaternion.copy(joint.back).multiply(q).multiply(joint.space).multiply(joint.rest); }
+      });
+      all.ahoge0.scale.setScalar(WEAR[outfit].hat ? 0.01 : 1); root.updateMatrixWorld(true);
+      for (const side of [0, 1]) {
+        const hand = next.hands[side], foot = next.feet[side], x = side ? -1 : 1;
+        stretch(arms[side], hand, ease, hand?.aim && hand.palm ? new Quaternion().setFromRotationMatrix(frame3(a.fromArray(hand.aim), b.fromArray(hand.palm), m)).multiply(wrists[side]) : null, next.twist[side] * x);
+        stretch(legs[side], foot, ease, foot ? new Quaternion().setFromEuler(e.set(foot.pitch ?? 0, foot.yaw ?? 0, 0, 'YXZ')).multiply(born['foot' + SIDES[side]].way) : null, 0);
+      }
+      const used: Record<string, number> = {};
+      for (const { name, at = REST, turn = REST, hand, bone, size = 1 } of next.props) {
+        const index = used[name] = (used[name] ?? -1) + 1, item = thing(name, index), shelf = stock[name]; if (!index) shelf.size = Math.min(1, shelf.size + dt * POP);
+        const pop = shelf.size * size * (1 + Math.sin(shelf.size * Math.PI) * 0.18); m.compose(a.fromArray(at), q.setFromEuler(e.set(...turn)), b.setScalar(Math.max(0.001, pop)));
+        if (hand !== undefined) { const end = arms[hand].bones[2]; c.copy(palms[hand].aim).applyQuaternion(end.getWorldQuaternion(u).multiply(born[end.name].way.clone().invert())); m.elements[12] += c.x * GRIP; m.elements[13] += c.y * GRIP; m.elements[14] += c.z * GRIP; place(end, c); m.elements[12] += c.x; m.elements[13] += c.y; m.elements[14] += c.z; }
+        if (bone) m.premultiply(n.multiplyMatrices(all[bone].matrixWorld, born[bone].undo));
+        item.matrix.copy(m); item.visible = pop > 0.02;
+      }
+      for (const [name, shelf] of Object.entries(stock)) { if (!(name in used)) shelf.size = 0; shelf.items.forEach((item, index) => { if (index > (used[name] ?? -1)) item.visible = false; }); }
+      root.rotation.set(0, frame.turn, frame.spin, 'ZYX'); root.scale.set(1 - frame.squash * 0.5, 1 + frame.squash, 1 - frame.squash * 0.5); root.position.set(Math.sin(frame.spin) * MIDDLE, MIDDLE * (1 - Math.cos(frame.spin)), 0); // she tumbles about her middle, not her feet
       root.updateMatrixWorld(true); if (!still) sway(frame);
       fill.uniforms.mood.value.set(1, 1 - shown.anger * 0.1, 1 - shown.anger * 0.11);
       const now = { ...shown, t: shown.eyes === 'spiral' || shown.sad > 0.45 ? time : 0 }, sketch = Object.values(now).map(value => typeof value === 'number' ? value.toFixed(2) : value).join();
       if (sketch !== drawn) { drawn = sketch; face(ink, now); texture.needsUpdate = true; }
       renderer.render(scene, camera);
     },
-    dispose() { body.geometry.dispose(); sheet.geometry.dispose(); texture.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
+    dispose() { locks.dispose(); for (const shape of [...skins.map(skin => skin.geometry), ...Object.values(shapes)]) shape.dispose(); texture.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }

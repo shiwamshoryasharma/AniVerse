@@ -95,7 +95,7 @@ export function SiteQuantumAudioControl({ id, ready }: { id: number | null; read
           saveQuantumIntensity(value);
           if (active && id) void request({webContentsId:id, action:'level', intensity:value / 100, headphones}).catch(() => {});
         }} />
-      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Stereo sound circles your head, with light, crisp bass"
+      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Voices and effects come from where they are: front, left, right or far away"
         onClick={() => {
           spatial.current = !headphones;
           setHeadphones(!headphones);

@@ -70,7 +70,18 @@ The renderer only sees a loader and status lines; the site's URL bar is hidden. 
 
 ## 3D companion
 
-`scripts/make-chibi.py` builds the model in Blender and exports `frontend/src/assets/chibi.glb`; its checks (triangle budget, separated limbs, weights) stop a bad export. `scripts/review-chibi.mjs` renders a review sheet of silhouettes, views, parts and poses. In the app, `chibi3d.ts` draws the model with three.js, `chibiMind.ts` holds her mood and chooses what she does, and `Mascot.tsx` handles movement and touch. Her memory is one `localStorage` entry and nothing is sent online.
+`scripts/make-chibi.py` builds the body, seven outfits, the props and the guide curves of the hair in Blender and exports `frontend/src/assets/chibi.glb`; its checks (triangle budget per outfit, separated limbs, weights) stop a bad export. `scripts/review-chibi.mjs` renders a review sheet of silhouettes, views, parts, poses and outfits.
+
+| File in `frontend/src` | Job |
+| --- | --- |
+| `lib/chibiMind.ts` | Quick feelings, needs that build up, and a slow temper on simulated time that picks her form. Chooses plans and words. |
+| `lib/chibiWorld.ts` | Her body in a world of platforms: route planning (walk, hop, ladder, jetpack, umbrella), gravity, throws. |
+| `lib/chibiPose.ts` | Joint angles, finger curls, props, and targets for hands and feet in every activity. |
+| `lib/chibi3d.ts`, `lib/chibiHair.ts` | Drawing with three.js: two-bone inverse kinematics, springs, outfits, the painted face, and hair grown from the guide curves. |
+| `lib/chibiStage.ts` | Measures the page: cards and panels are the platforms. It never clicks. |
+| `components/Chibi.tsx`, `components/Mascot.tsx` | Connects the parts to the pointer and the speech bubble; `Mascot` mounts her in the app. |
+
+On the desktop the same `Chibi` runs in `companion.html`, a see-through window that ignores the mouse except on her (`electron/companion.ts`). Its preload offers three validated messages and no app access. `aniverse-media-transfer.exe window-edges` reports the uncovered top edges of visible windows as rectangles, without titles, and stops when she comes home. Her memory is one `localStorage` entry and nothing is sent online.
 
 ## Casting
 

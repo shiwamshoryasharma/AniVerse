@@ -1,4 +1,6 @@
 mod dash;
+#[cfg(windows)]
+mod desktop;
 mod hls;
 mod lan;
 mod media;
@@ -226,7 +228,12 @@ fn selection(request: &Request) -> Result<remux::Selection, RpcError> {
     })
 }
 fn main() -> ExitCode {
-    let result = if std::env::args().nth(1).as_deref() == Some("vlc-serve") { lan::run() } else { run() };
+    let result = match std::env::args().nth(1).as_deref() {
+        Some("vlc-serve") => lan::run(),
+        #[cfg(windows)]
+        Some("window-edges") => desktop::run(),
+        _ => run(),
+    };
     match result {
         Ok(()) => publish(json!({"done": true})),
         Err(error) => {

@@ -2,6 +2,16 @@
 
 AniVerse also includes this history in **Settings → Changelog**, with release highlights shown after updates.
 
+## 2.9.1 Windows · 2026-12-25
+
+- Quantum Audio: 8D headphone sound no longer rotates. Each pitch range is placed where it is in the mix (front, left, right), and quiet or echoing sound moves away.
+- 3D companion rebuilt: fine hair strands, headphones over the hair, five-finger hands, new shoes, and limbs that reach what they touch.
+- Seven forms with their own clothes, habits and voice; her temper drifts on simulated time and she changes by herself.
+- She walks, climbs, flies, rides, sits on cards, and knocks on, pushes or swings from page elements without clicking them.
+- She can explore the desktop in a click-through window. A native helper reports window edges only; the switch is in Interface themes.
+
+[Windows release notes](docs/releases/2.9.1.md)
+
 ## 2.9.0 Windows · 2026-12-24
 
 - 3D chibi companion with her own moods, habits, physics and memory. She runs locally and can be switched off.

@@ -37,6 +37,7 @@ export default defineConfig(({ command }) => ({
     target: 'chrome140',
     sourcemap: true,
     chunkSizeWarningLimit: 1500,
+    rollupOptions: { input: ['index.html', 'companion.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) },
   },
   server: { port: 5273, strictPort: true, host: '127.0.0.1' },
 }));

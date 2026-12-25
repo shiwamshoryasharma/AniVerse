@@ -190,6 +190,8 @@ export interface RpcContract {
   'app.openGraphicsSettings': [void, void];
   'app.setUiRendering': [{ mode: import('./graphics').UiRenderingMode }, import('./graphics').UiRenderingState];
   'app.restart': [void, void];
+  /** Lets the companion onto the desktop (`at`: she leaves now, from this point of the window), or calls her home. */
+  'companion.roam': [{ on: boolean; at?: CompanionArrival }, { outside: boolean }];
   'app.openExternal': [{ url: string }, void];
   'app.cacheClear': [void, void];
 
@@ -205,7 +207,11 @@ export type RpcMethod = keyof RpcContract;
 export type RpcInput<M extends RpcMethod> = RpcContract[M][0];
 export type RpcOutput<M extends RpcMethod> = RpcContract[M][1];
 
+/** A point in window pixels and a speed in pixels per second. */
+export interface CompanionArrival { x: number; y: number; vx: number; vy: number }
+
 export interface EventContract {
+  'companion.state': { outside: boolean; at?: CompanionArrival };
   'sources.changed': SourceInfo[];
   'privacy.changed': import('./types').PrivacyState;
   'cloudflare.status': CloudflareEvent;

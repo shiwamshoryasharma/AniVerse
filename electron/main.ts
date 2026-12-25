@@ -25,6 +25,7 @@ import type { Provider } from '../app/shared/types';
 import { Adblocker } from './adblock';
 import { CloudflareSolver } from './cloudflare';
 import { SitesConfigWatcher } from './configWatcher';
+import { Companion } from './companion';
 import { registerRpc, type Handlers } from './ipc';
 import { MediaProbe, MediaProtocols, registerSchemes } from './media';
 import { AccountManager } from './accounts';
@@ -350,6 +351,7 @@ async function bootstrap() {
   let mirror: WebsiteMirror | null = null;
   const sender4k = new Sender4K(path.join(mediaResources, 'ffmpeg'), app.isPackaged ? path.join(process.resourcesPath, 'anime4k') : path.join(app.getAppPath(), 'assets/anime4k'), path.join(paths.dataDir, 'cast-4k'), () => { void cast.stop(); emit('app.notice', { level: 'error', message: 'Sender-side 4K encoding stopped. Check GPU support and retry.' }); });
   const lan = new LanStream(path.join(mediaResources, 'ffmpeg', 'aniverse-media-transfer.exe'));
+  const companion = new Companion({ preload: path.join(__dirname, 'companionPreload.cjs'), url: () => new URL('companion.html', appUrl()).href + (settings.get().appearance.reduceMotion ? '?motion=reduce' : ''), worker: path.join(mediaResources, 'ffmpeg', 'aniverse-media-transfer.exe'), headless: HEADLESS, emit: state => emit('companion.state', state) });
   const lanSender = new Sender4K(path.join(mediaResources, 'ffmpeg'), '', path.join(paths.dataDir, 'vlc-stream'), message => {
     void mirror?.stopVlc();
     emit('app.notice', { level: 'error', message });
@@ -681,6 +683,7 @@ async function bootstrap() {
     'privacy.releaseSources': ({leaseId}) => sessions.releasePrivate(leaseId),
     'app.setUiRendering': ({ mode }) => uiRendering.set(mode),
     'app.restart': () => { app.relaunch(); app.quit(); },
+    'companion.roam': request => companion.roam(request),
     'app.openGraphicsSettings': async () => {
       if (process.platform === 'win32') await shell.openExternal('ms-settings:display-advancedgraphics');
     },
@@ -718,12 +721,13 @@ async function bootstrap() {
 
   const onGuest = (guest: WebContents) => navigator.attach(guest);
   mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));
+  companion.attach(mainWindow);
   const releaseWindowResources = () => { catalogue.close(); lan.stop(); void mirror?.stopVlc(); };
   mainWindow.once('closed', releaseWindowResources);
   if (isDev && process.env.ANIVERSE_TEST_DRIVER) runTestDriver(process.env.ANIVERSE_TEST_DRIVER, mainWindow);
   updates.start();
   app.on('activate', () => {
-    if (!mainWindow||mainWindow.isDestroyed()){mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));mainWindow.once('closed', releaseWindowResources);}
+    if (!mainWindow||mainWindow.isDestroyed()){mainWindow = createWindow(paths.preload, sessions, onGuest,security,()=>seasonalVisuals(new Date(),settings.get().appearance.accent));mainWindow.once('closed', releaseWindowResources);companion.attach(mainWindow);}
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

@@ -69,7 +69,7 @@ export function Shell() {
   const main = useRef<HTMLElement>(null);
   const moved = useNavigationType();
   const spots = useRef(new Map<string, number>());
-  const { mascot } = useSyncExternalStore(subscribeAppearance, getAppearance);
+  const { mascot, roam } = useSyncExternalStore(subscribeAppearance, getAppearance);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -185,7 +185,7 @@ export function Shell() {
           <Outlet />
         </ContextMenuProvider>
       </main>
-      {modernWindows && mascot && <Suspense fallback={null}><Mascot /></Suspense>}
+      {modernWindows && mascot && <Suspense fallback={null}><Mascot roam={roam} /></Suspense>}
     </div>
     </DesktopSeasonalVisuals.Provider>
   );

@@ -43,3 +43,15 @@ Not covered: real second-device VLC playback, audio by ear (8D orbit is verified
 | AV-290-05 | aniverse-electron-search-browser, aniverse-electron-appearance, website-mirror and fonts fail with the same messages in a clean 2.8.0 build. | Not regressions; still open. |
 
 Not covered: audio by ear, live provider playback, second-device casting and the installer update path.
+
+# AniVerse 2.9.1 QA
+
+| ID | Reproduction and cause | Result |
+| --- | --- | --- |
+| AV-291-01 | 8D headphone sound felt as if it rotated: two slow orbits moved the ambience around the head. | Orbits removed. Each pitch range is placed by its own direction in the mix; four DSP tests check that nothing circles, each range keeps its side, and quiet sound moves away. |
+| AV-291-02 | The right gauntlet and wrist wraps of two outfits were built on the left arm and followed the right one. | Fixed in the model script by mirroring the sleeve. |
+| AV-291-03 | After a page change she could stand over buttons (theme tiles, About). | She picks spots where her body covers no button, link or field, and steps aside within two seconds. Checked for a minute each in Dock, Atlas and Studio: nothing covered while she rests. |
+| AV-291-04 | When a page or scroll removed her seat she thanked you for the lift, as if you had dropped her. | Falls that you did not cause have their own reaction. |
+| AV-291-05 | electron-media-transfer ("The active media selection is invalid"), security (seasonal logo expected out of season) and player-focus (one Anime4K size check with a neutral clip) fail. The first fails the same way with the released 2.9.0 helper; the code behind the other two is unchanged since 2.9.0. The four suites of AV-290-05 still fail too. | Not regressions; still open. |
+
+Not covered: audio by ear, live provider playback, second-device casting, the installer update path (`test/e2e/updater.mjs` installs and uninstalls AniVerse for the current user, so it must not run on a PC where the app is in use), and more than one monitor.

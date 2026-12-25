@@ -5,6 +5,16 @@ export interface ReleaseNote {
   items: { kind: ChangeKind; icon: ChangeIcon; title: string; description: string; action?: { label: string; path: string } }[];
 }
 export const RELEASES: ReleaseNote[] = [
+  {version:'2.9.1',date:'2026-12-25',title:'A companion with seven forms and a life of her own',
+   summary:'The 3D chibi is rebuilt with fine hair, real steps and seven outfits, plays with the page and visits your desktop. 8D sound no longer circles your head.',
+   items:[
+    {kind:'fixed',icon:'fix',title:'8D sound stays where it belongs',description:'Voices and effects now come from their own direction: front, left, right or far away. Nothing rotates around you any more.'},
+    {kind:'added',icon:'sparkles',title:'Seven forms',description:'Casual, Hacker, Mage, Swordswoman, Doctor, Witch and Martial artist, each with her own clothes, habits and way of speaking. Her temper drifts slowly and she changes by herself.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'added',icon:'layout',title:'She plays with the page',description:'She climbs a ladder to a card and sits on it, knocks on panels, swings from them, rides a bike or a small car, and flies with a jetpack. She never clicks anything.'},
+    {kind:'added',icon:'layout',title:'Trips to your desktop',description:'She can leave the window and walk along the edges of your other windows. Drag her out, or drop her on AniVerse to bring her home. You can switch this off.',action:{label:'Open Interface themes',path:'/settings/themes'}},
+    {kind:'improved',icon:'sparkles',title:'Rebuilt character',description:'Thousands of fine hair strands, headphones that sit over the hair, hands with moving fingers, new shoes, and feet that stay planted while she walks.'},
+    {kind:'improved',icon:'history',title:'Deeper moods',description:'She gets thirsty, bored, curious and lonely, notices how long you were away, and answers differently in every form. All of it runs on this PC.'},
+   ]},
   {version:'2.9.0',date:'2026-12-24',title:'A 3D companion, tabs and faster search',
    summary:'Meet a 3D chibi with moods of her own, move around with tabs and a start menu, and find anime by tag.',
    items:[

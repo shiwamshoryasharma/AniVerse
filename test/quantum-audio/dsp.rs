@@ -37,7 +37,7 @@ fn low_shelf_is_bounded_and_transition_returns_to_exact_bypass() {
     // A centered DC signal gets upmixed, bass-enhanced and made up in level,
     // so it is never quieter than the dry signal and stays bounded.
     assert!((0.105..=0.30).contains(&output[0][0]), "{}", output[0][0]);
-    assert_eq!(output[0], output[1]);
+    assert!(output[0].iter().zip(output[1]).all(|(left, right)| (left - right).abs() < 1.0e-6));
     assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 0.0));
     assert!(output[0][0] > 0.105);
     for _ in 0..16 {
@@ -300,62 +300,85 @@ fn changing_render_block_lengths_preserves_the_sample_timeline() {
     }
 }
 
-#[test]
-fn ambience_orbits_the_head_so_ear_balance_changes_over_time() {
+/// Plays `source(frame) -> [left, right]` and returns both ears for the asked seconds.
+fn listen(headphones: bool, seconds: usize, source: impl Fn(usize) -> [f32; 2]) -> [Vec<f32>; 2] {
     let mut dsp = Dsp::new(RATE).unwrap();
-    let mut output = [[0.0; MAX_FRAMES]; 2];
-    let mut input = SILENT;
-    warm(&mut dsp, &mut output, 2);
-    let mut balance = Vec::new();
-    for _ in 0..9 {
-        let (mut left, mut right) = (0.0, 0.0);
-        for block in 0..375 {
-            for i in 0..MAX_FRAMES {
-                let tone = 0.2 * ((block * MAX_FRAMES + i) as f32 * 0.13).sin();
-                (input[0][i], input[1][i]) = (tone, -tone);
-            }
-            assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
-            left += rms(&output[0]);
-            right += rms(&output[1]);
+    dsp.set_headphones(headphones);
+    let (mut output, mut input, mut ears) = ([[0.0; MAX_FRAMES]; 2], SILENT, [Vec::new(), Vec::new()]);
+    for block in 0..seconds * 375 {
+        for i in 0..MAX_FRAMES {
+            [input[0][i], input[1][i]] = source(block * MAX_FRAMES + i);
         }
-        balance.push(left / right);
+        assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
+        assert!(output.iter().flatten().all(|v| v.is_finite() && v.abs() <= 1.0));
+        for ear in 0..2 {
+            ears[ear].extend_from_slice(&output[ear]);
+        }
     }
-    let (min, max) = balance.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
-    assert!(max - min > 0.05, "ear balance never moved: {balance:?}");
+    ears
+}
+
+/// Loudness of one pitch in a stretch of sound.
+fn pitch(sound: &[f32], hz: f32) -> f32 {
+    let (c, s) = sound.iter().enumerate().fold((0.0f64, 0.0f64), |(c, s), (i, v)| {
+        let phase = std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(RATE);
+        (c + f64::from(*v) * phase.cos(), s + f64::from(*v) * phase.sin())
+    });
+    (2.0 * c.hypot(s) / sound.len() as f64) as f32
 }
 
 #[test]
-fn headphone_mode_circles_a_centred_voice_and_keeps_the_bass_light_and_centred() {
-    let render = |headphones: bool, hz: f32| {
-        let mut dsp = Dsp::new(RATE).unwrap();
-        dsp.set_headphones(headphones);
-        let (mut output, mut input) = ([[0.0; MAX_FRAMES]; 2], SILENT);
-        let mut ears = Vec::new();
-        for second in 0..9 {
-            let mut level = [0.0; 2];
-            for block in 0..375 {
-                for i in 0..MAX_FRAMES {
-                    let value = 0.2 * tone(hz, 0.0, (second * 375 + block) * MAX_FRAMES + i);
-                    (input[0][i], input[1][i]) = (value, value);
-                }
-                assert!(dsp.process(&input, &mut output, MAX_FRAMES, 2, 1.0));
-                assert!(output.iter().flatten().all(|v| v.is_finite() && v.abs() <= 1.0));
-                level[0] += rms(&output[0]) / 375.0;
-                level[1] += rms(&output[1]) / 375.0;
+fn sound_stays_where_the_mix_puts_it_and_never_circles() {
+    let second = RATE as usize;
+    for headphones in [false, true] {
+        for (gains, side) in [([1.0, 1.0], 0), ([1.0, 0.0], -1), ([0.0, 1.0], 1), ([1.0, 0.45], -1)] {
+            let ears = listen(headphones, 12, |n| gains.map(|gain| gain * 0.2 * tone(900.0, 0.0, n)));
+            let balance: Vec<f32> = (1..12).map(|at| {
+                let part = at * second..(at + 1) * second;
+                rms(&ears[0][part.clone()]) / rms(&ears[1][part])
+            }).collect();
+            let (low, high) = balance.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            assert!(high / low < 1.02, "headphones {headphones}, {gains:?} moved: {balance:?}");
+            match side {
+                0 => assert!((balance[0] - 1.0).abs() < if headphones { 0.01 } else { 0.1 }, "a voice in front is in front: {balance:?}"),
+                -1 => assert!(balance[0] > 1.25, "left stays left: {balance:?}"),
+                _ => assert!(balance[0] < 0.8, "right stays right: {balance:?}"),
             }
-            ears.push(level);
         }
-        ears
-    };
-    let dry = 0.2 * CENTER;
-    let voice = render(true, 1_000.0);
-    assert!(voice.iter().any(|[l, r]| l > &(1.8 * r)) && voice.iter().any(|[l, r]| r > &(1.8 * l)), "{voice:?}");
-    assert!(voice.iter().all(|[l, r]| (0.9 * dry..2.2 * dry).contains(&l.max(*r))), "{voice:?} dry {dry}");
-    let still = render(false, 1_000.0);
-    assert!(still.iter().all(|[l, r]| (l / r).max(r / l) < 1.6), "{still:?}");
-    let (light, full) = (render(true, 50.0), render(false, 50.0));
-    for ([l, r], [plain, _]) in light.iter().zip(&full) {
-        assert!((l / r - 1.0).abs() < 0.25, "bass moved: {l} {r}");
-        assert!(*l < 0.95 * plain && *l > 0.8 * dry, "bass {l}, surround {plain}, dry {dry}");
     }
+}
+
+#[test]
+fn headphone_mode_gives_each_pitch_its_own_direction() {
+    let ears = listen(true, 3, |n| [0.2 * tone(300.0, 0.0, n), 0.2 * tone(6_000.0, 0.0, n)]);
+    let [left, right] = ears.map(|ear| ear[RATE as usize..].to_vec());
+    assert!(pitch(&left, 300.0) > 1.5 * pitch(&right, 300.0), "the low voice is on the left");
+    assert!(pitch(&right, 6_000.0) > 3.0 * pitch(&left, 6_000.0), "the high effect is on the right");
+}
+
+#[test]
+fn headphone_mode_moves_a_quiet_voice_away() {
+    // The same voice, close and then far off: quieter, and duller than the drop in level explains.
+    let second = RATE as usize;
+    let ears = listen(true, 8, |n| {
+        let gain = if n < 4 * second { 0.25 } else { 0.03 };
+        [gain * (tone(700.0, 0.0, n) + 0.5 * tone(5_000.0, 0.0, n)); 2]
+    });
+    let shine = |from: usize| {
+        let part = &ears[0][from * second..(from + 1) * second];
+        pitch(part, 5_000.0) / pitch(part, 700.0)
+    };
+    let (close, away) = (shine(2), shine(6));
+    assert!(away < 0.8 * close, "close {close}, away {away}");
+}
+
+#[test]
+fn headphone_mode_keeps_the_voice_level_and_a_light_centred_bass() {
+    let dry = 0.2 * CENTER;
+    let last = |headphones, hz| listen(headphones, 3, |n| [0.2 * tone(hz, 0.0, n); 2]).map(|ear| rms(&ear[2 * RATE as usize..]));
+    let [voice, _] = last(true, 1_000.0);
+    assert!((0.9 * dry..2.2 * dry).contains(&voice), "voice {voice}, dry {dry}");
+    let ([left, right], [plain, _]) = (last(true, 50.0), last(false, 50.0));
+    assert!((left / right - 1.0).abs() < 0.02, "bass moved: {left} {right}");
+    assert!(left < 0.95 * plain && left > 0.8 * dry, "bass {left}, surround {plain}, dry {dry}");
 }

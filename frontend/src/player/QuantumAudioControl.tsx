@@ -71,7 +71,7 @@ export function QuantumAudioControl({ video, url, labelled }: { video: RefObject
       <small>7.1 spatial surround with 4D bass impact. Stereo sources are upmixed.</small>
       <button className="btn sm" type="button" aria-label="Enable Quantum Audio" aria-pressed={enabled}
         disabled={busy || unavailable} onClick={() => void toggle()}>{busy ? 'Starting…' : enabled ? 'Turn off' : 'Turn on'}</button>
-      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Stereo sound circles your head, with light, crisp bass"
+      <button className={'btn sm' + (headphones ? ' on' : '')} type="button" aria-pressed={headphones} title="Voices and effects come from where they are: front, left, right or far away"
         onClick={() => { setHeadphones(!headphones); saveQuantumHeadphones(!headphones); }}><Headphones size={15} aria-hidden /> 8D headphones</button>
       {unavailable ? <small role="status">Playing original audio.</small> :
         <label>Intensity <Range ariaLabel="Quantum Audio intensity" value={intensity} min={0} max={100} step={1}

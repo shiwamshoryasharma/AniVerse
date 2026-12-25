@@ -13,6 +13,7 @@ const EVENT_NAMES: Record<EventName, true> = {
   'privacy.changed': true,
   'player.captureEnded': true,
   'update.status': true,
+  'companion.state': true,
 };
 const EVENTS: ReadonlySet<string> = new Set(Object.keys(EVENT_NAMES));
 

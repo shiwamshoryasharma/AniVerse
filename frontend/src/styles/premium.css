@@ -517,25 +517,8 @@ button.chip.tag { border: 0; font-family: inherit; cursor: pointer; }
 [data-sample='manga'] .ui-style-sample i { border-radius: 2px; border: 2px solid var(--text); box-shadow: 4px 4px 0 color-mix(in srgb, var(--accent) 60%, #000); }
 [data-sample='glass'] .ui-style-sample i { opacity: 0.75; box-shadow: 0 0 16px var(--accent-glow); }
 
-/* ---------------------------------------------------------------- 3D chibi companion (Mascot.tsx) */
-.mascot { position: fixed; right: 0; bottom: 0; z-index: 20; width: 220px; height: 232px; pointer-events: none; will-change: transform; }
-.mascot[hidden], .app:has(.ep-panel, .screen) .mascot { display: none; }
-.mascot canvas { width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.4s; filter: drop-shadow(0 6px 7px rgb(0 0 0 / 0.38)); }
-.mascot[data-ready] canvas { opacity: 1; }
-.mascot > button { position: absolute; left: 58px; top: 40px; width: 104px; height: 180px; padding: 0; border: 0; background: none; pointer-events: auto; cursor: grab; touch-action: none; }
-.mascot[data-act='held'] > button { cursor: grabbing; }
-.mascot > button:focus-visible { outline: 2px solid var(--accent); border-radius: 16px; }
-.mascot-says { position: absolute; left: 50%; bottom: calc(100% - 20px); width: max-content; max-width: 190px; padding: 6px 11px; border: 2px solid #1b1838; border-radius: 14px 14px 14px 4px; background: #fff; color: #1b1838; font-size: 12px; font-weight: 700; line-height: 1.3; translate: -50% 0; animation: mascot-says 0.3s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.mascot-says:empty { border-color: transparent; background: none; }
-.mascot-says::after { content: attr(data-mark); position: absolute; right: -16px; top: -16px; color: #ff6f9f; font-size: 22px; text-shadow: 0 0 3px #fff, 0 0 3px #fff; animation: mascot-mark 1.6s ease-out both; }
-@keyframes mascot-says { from { opacity: 0; scale: 0.6; } }
-@keyframes mascot-mark { 0% { opacity: 0; transform: translateY(8px) scale(0.4); } 25% { opacity: 1; transform: translateY(0) scale(1.15) rotate(-8deg); } 75% { opacity: 1; transform: translateY(-5px) rotate(6deg); } 100% { opacity: 0; transform: translateY(-14px); } }
-.layout-dock .mascot { bottom: 82px; }
-.layout-atlas .mascot { right: var(--rail); }
-.layout-atlas.rail-open .mascot { right: var(--rail-open); }
-
 /* ---------------------------------------------------------------- motion off */
-[data-motion='reduce'] :is(.page, .browse, .mcard, .page-tab, .start-menu, .mascot-says) { animation: none !important; }
+[data-motion='reduce'] :is(.page, .browse, .mcard, .page-tab, .start-menu) { animation: none !important; }
 [data-motion='reduce'] :is(.start-tile, .hero-body) { transform: none !important; transition-duration: 0.01s !important; }
 [data-motion='reduce'] .app::before, [data-motion='reduce'] .brand-mark, [data-motion='reduce'] .av-burst, [data-motion='reduce'] .av-burst i,
 [data-motion='reduce'] .av-rings i, [data-motion='reduce'] .av-mascot, [data-motion='reduce'] .av-spark, [data-motion='reduce'] .av-sfx,

@@ -9,10 +9,8 @@ const AMBIENCE: usize = 2048;
 const MAKEUP: f32 = 1.22;
 const LOW_SHELF_GAIN: f32 = 0.333_521_43; // 10^(2.5/20) - 1
 const CENTER: f32 = std::f32::consts::FRAC_1_SQRT_2;
-// 8D orbit: the side/rear ambience circles the head once every ORBIT_SECONDS.
-// Unit vectors (cos, sin) of the SL, SR, BL, BR azimuths; dialogue stays centred.
-const ORBIT_SECONDS: f32 = 9.0;
-const ORBIT_AZIMUTH: [[f32; 2]; 4] = [[0.0, -1.0], [0.0, 1.0], [-0.819_152, -0.573_576], [-0.819_152, 0.573_576]];
+// 8D headphones: pitch bands above the bass, each placed where the mix puts it.
+const BANDS: usize = 3;
 
 #[derive(Clone, Copy)]
 enum Position {
@@ -149,15 +147,24 @@ pub struct Dsp {
     impact_fast: f32,
     impact_slow: f32,
     swell: f32,
-    orbit: [f32; 2],
-    orbit_step: [f32; 2],
     presence_alpha: f32,
     presence: f32,
-    // 8D headphone mode: target, 20 ms ramp and the per-ear tone of the orbiting mix.
+    // 8D headphone mode: target, 20 ms ramp, then what each pitch band is doing.
     headphones: bool,
     spatial: f32,
-    orbit_low: [f32; 2],
     head_delay: f32,
+    split_alpha: [f32; 2],
+    split: [[f32; 2]; 2],
+    direct: [[f32; HISTORY]; BANDS],
+    // Left, right and shared energy per band: enough to tell a direction from a wide sound.
+    energy: [[f32; 3]; BANDS],
+    ear_low: [[f32; 2]; BANDS],
+    energy_alpha: f32,
+    level: f32,
+    programme: f32,
+    programme_decay: f32,
+    distance: f32,
+    distance_alpha: f32,
 }
 
 impl Dsp {
@@ -203,17 +210,22 @@ impl Dsp {
             impact_fast: 0.0,
             impact_slow: 0.0,
             swell: 0.0,
-            orbit: [1.0, 0.0],
-            orbit_step: {
-                let angle = std::f32::consts::TAU / (ORBIT_SECONDS * rate);
-                [angle.cos(), angle.sin()]
-            },
             presence_alpha: alpha(1_800.0),
             presence: 0.0,
             headphones: false,
             spatial: 0.0,
-            orbit_low: [0.0; 2],
             head_delay: (0.000_65 * rate).min((HISTORY - 2) as f32),
+            split_alpha: [alpha(500.0), alpha(2_500.0)],
+            split: [[0.0; 2]; 2],
+            direct: [[0.0; HISTORY]; BANDS],
+            energy: [[0.0; 3]; BANDS],
+            ear_low: [[0.0; 2]; BANDS],
+            energy_alpha: alpha(7.0),
+            level: 0.0,
+            programme: 0.0,
+            programme_decay: 1.0 - 1.0 / (12.0 * rate),
+            distance: 0.0,
+            distance_alpha: alpha(1.2),
         })
     }
 
@@ -222,7 +234,13 @@ impl Dsp {
     }
 
     pub fn reset(&mut self) {
-        self.orbit_low = [0.0; 2];
+        self.split = [[0.0; 2]; 2];
+        self.direct.fill([0.0; HISTORY]);
+        self.energy = [[0.0; 3]; BANDS];
+        self.ear_low = [[0.0; 2]; BANDS];
+        self.level = 0.0;
+        self.programme = 0.0;
+        self.distance = 0.0;
         self.history.fill([0.0; HISTORY]);
         self.shadow.fill(0.0);
         self.shelf.fill(0.0);
@@ -318,6 +336,9 @@ impl Dsp {
             .shadow
             .iter_mut()
             .chain(&mut self.shelf)
+            .chain(self.energy.iter_mut().flatten())
+            .chain(self.ear_low.iter_mut().flatten())
+            .chain(self.split.iter_mut().flatten())
         {
             if filter.abs() < 1.0e-20 {
                 *filter = 0.0;
@@ -336,9 +357,14 @@ impl Dsp {
         self.bass += self.bass_alpha * (mid - self.bass);
         self.air_low += self.air_alpha * (mid - self.air_low);
         let air = mid - self.air_low;
+        // With 8D on, only what has no direction of its own is left for the side and rear speakers.
+        let (placed, wide) = if self.spatial > 0.0 { self.place(left, right) } else { ([0.0; 2], [0.0; 2]) };
+        let from = |plain: f32, spread: f32| plain + self.spatial * (spread - plain);
+        // A far voice reaches the listener by the room as well, without its highs.
+        let echo = 0.5 * (self.split[1][0] + self.split[1][1]) - self.air_low;
         let at = self.ambience_cursor;
-        self.ambience[0][at] = side;
-        self.ambience[1][at] = air;
+        self.ambience[0][at] = from(side, 0.5 * (wide[0] - wide[1]));
+        self.ambience[1][at] = from(air, 1.8 * self.distance * echo);
         let side_left = self.side_delay[0].read(&self.ambience[0], at);
         let side_right = self.side_delay[1].read(&self.ambience[0], at);
         let rear_left = self.rear_delay[0].read(&self.ambience[0], at)
@@ -348,46 +374,75 @@ impl Dsp {
         self.ambience_cursor = (at + 1) & (AMBIENCE - 1);
         self.rear_low[0] += self.rear_alpha * (rear_left - self.rear_low[0]);
         self.rear_low[1] += self.rear_alpha * (rear_right - self.rear_low[1]);
-        // Advance the orbit by one sample (rotation, then a cheap renormalisation).
-        let [c, s] = self.orbit;
-        let [cd, sd] = self.orbit_step;
-        let (c, s) = (c * cd - s * sd, s * cd + c * sd);
-        let n = 1.5 - 0.5 * (c * c + s * s);
-        self.orbit = [c * n, s * n];
-        let [sl, sr, bl, br] = ORBIT_AZIMUTH.map(|[x, y]| 1.4 * (0.6 + 0.4 * (c * x + s * y)));
         let bed = [
-            left - (0.35 + 0.55 * self.spatial) * mid,
-            right - (0.35 + 0.55 * self.spatial) * mid,
+            from(left - 0.35 * mid, 0.9 * wide[0]),
+            from(right - 0.35 * mid, 0.9 * wide[1]),
             0.62 * (1.0 - self.spatial) * mid,
             0.6 * self.bass,
-            0.57 * bl * self.rear_low[0],
-            -0.57 * br * self.rear_low[1],
-            0.5 * sl * side_left + 0.25 * air,
-            -0.5 * sr * side_right + 0.25 * air,
+            0.48 * self.rear_low[0],
+            -0.48 * self.rear_low[1],
+            0.42 * side_left + 0.25 * air * (1.0 - self.spatial),
+            -0.42 * side_right + 0.25 * air * (1.0 - self.spatial),
         ];
         let (_, mut wet) = self.bed(&bed, &SURROUND_BACK, true, mid);
-        if self.spatial > 0.0 {
-            let circling = self.circle(mid - self.bass);
-            for ear in 0..2 {
-                wet[ear] += self.spatial * (1.25 * circling[ear] + 0.95 * self.bass);
-            }
+        for ear in 0..2 {
+            wet[ear] += self.spatial * (1.25 * placed[ear] + 0.95 * self.bass);
         }
         ([left, right], wet)
     }
 
-    /// 8D headphones: the mix above the bass circles the head by level, arrival time
-    /// and tone (duller at the far ear and behind). Bass stays centred, light and tight.
-    fn circle(&mut self, body: f32) -> [f32; 2] {
-        let [front, right] = self.orbit;
-        // Channel 2 is the centre speaker in the stereo bed, which never reads history.
-        self.history[2][self.cursor] = body;
-        std::array::from_fn(|ear| {
-            let far = if ear == 0 { right } else { -right }.max(0.0);
-            let value = Tap::new(far * self.head_delay, 1.0).read(&self.history[2], self.cursor);
-            self.orbit_low[ear] += self.shadow_alpha[0] * (value - self.orbit_low[ear]);
-            let bright = (1.0 - 0.65 * far) * (1.0 - 0.35 * (-front).max(0.0));
-            (1.0 - 0.6 * far) * (self.orbit_low[ear] + bright * (value - self.orbit_low[ear]))
-        })
+    /// 8D headphones: every pitch band is heard from where the mix puts it and stays there.
+    /// Loudness in each channel gives the direction; a quiet or echoing sound is moved away.
+    /// Returns the two ears, and the wide remainder that has no direction.
+    fn place(&mut self, left: f32, right: f32) -> ([f32; 2], [f32; 2]) {
+        let mut below = [self.bass; 2];
+        let (mut ears, mut wide) = ([0.0; 2], [0.0; 2]);
+        let (mut whole, mut spread) = (1.0e-9, 0.0);
+        for band in 0..BANDS {
+            let pair: [f32; 2] = std::array::from_fn(|side| {
+                let sample = [left, right][side];
+                if band == BANDS - 1 {
+                    return sample - below[side];
+                }
+                let low = &mut self.split[band][side];
+                *low += self.split_alpha[band] * (sample - *low);
+                let value = *low - below[side];
+                below[side] = *low;
+                value
+            });
+            let now = [pair[0] * pair[0], pair[1] * pair[1], pair[0] * pair[1]];
+            for (kept, value) in self.energy[band].iter_mut().zip(now) {
+                *kept += self.energy_alpha * (value - *kept);
+            }
+            let [l, r, shared] = self.energy[band];
+            let total = l + r + 1.0e-12;
+            let gain = [l, r].map(|value| ((value + 0.5e-12) / total).sqrt());
+            let source = gain[0] * pair[0] + gain[1] * pair[1];
+            for side in 0..2 {
+                wide[side] += pair[side] - gain[side] * source;
+            }
+            whole += total;
+            spread += (total - (gain[0] * gain[0] * l + gain[1] * gain[1] * r + 2.0 * gain[0] * gain[1] * shared)).max(0.0);
+            // -1 is hard left, 0 is straight ahead, 1 is hard right.
+            let turn = gain[1].atan2(gain[0]) / std::f32::consts::FRAC_PI_4 - 1.0;
+            self.direct[band][self.cursor] = source;
+            for (ear, out) in ears.iter_mut().enumerate() {
+                let far = if ear == 0 { turn } else { -turn }.max(0.0);
+                let near = if ear == 0 { -turn } else { turn }.max(0.0);
+                let value = Tap::new(far * self.head_delay, 1.0).read(&self.direct[band], self.cursor);
+                let low = &mut self.ear_low[band][ear];
+                *low += self.shadow_alpha[0] * (value - *low);
+                let bright = (1.0 - 0.65 * far) * (1.0 - 0.75 * self.distance);
+                *out += (CENTER + 0.293 * near) * (1.0 - 0.62 * far) * (*low + bright * (value - *low));
+            }
+        }
+        self.level += self.energy_alpha * (whole - self.level);
+        self.programme = (self.programme * self.programme_decay).max(self.level);
+        let quiet = (1.0 - 2.2 * (self.level / (self.programme + 1.0e-9)).sqrt()).max(0.0);
+        let far = (0.75 * quiet + 1.2 * spread / whole).min(1.0);
+        self.distance += self.distance_alpha * (far - self.distance);
+        let gain = 1.0 - 0.3 * self.distance;
+        (ears.map(|ear| ear * gain), wide)
     }
 
     fn multichannel(

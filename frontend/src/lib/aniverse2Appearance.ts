@@ -51,7 +51,7 @@ type LayerColours = Partial<Record<ColourLayer, string>>;
 const THEME_KEY = 'aniverse2.palette';
 const COLOUR_KEY = 'aniverse2.colours.v1';
 const STYLE_KEY = 'aniverse2.ui-style';
-const MASCOT_KEY = 'aniverse2.mascot';
+const MASCOT_KEY = 'aniverse2.mascot', ROAM_KEY = 'aniverse2.mascot-roam';
 const DEFAULT_THEME: AppearanceTheme = isAniVerse2 ? 'ion' : 'legacy';
 
 function hex(value: unknown) {
@@ -156,7 +156,7 @@ const activeTheme = appearanceThemes.find(theme => theme.id === savedTheme)?.id 
   (modernWindows && read('aniverse.desktop-theme') === 'midnight' ? 'legacy' : DEFAULT_THEME);
 const savedStyle = modernWindows ? read(STYLE_KEY) : null;
 let state = { theme: activeTheme, colours: modernWindows ? storedColours() : {} as LayerColours,
-  style: uiStyles.find(style => style.id === savedStyle)?.id ?? 'depth' as UiStyle, mascot: read(MASCOT_KEY) !== 'off' };
+  style: uiStyles.find(style => style.id === savedStyle)?.id ?? 'depth' as UiStyle, mascot: read(MASCOT_KEY) !== 'off', roam: read(ROAM_KEY) !== 'off' };
 if (modernWindows) document.documentElement.dataset.uiStyle = state.style;
 applyAppearance(state.theme, state.colours);
 if (modernWindows) {
@@ -181,6 +181,11 @@ export function selectUiStyle(style: UiStyle) {
   save(STYLE_KEY, style);
   document.documentElement.dataset.uiStyle = style;
   state = { ...state, style };
+  for (const listener of listeners) listener();
+}
+export function letMascotRoam(on: boolean) {
+  save(ROAM_KEY, on ? 'on' : 'off');
+  state = { ...state, roam: on };
   for (const listener of listeners) listener();
 }
 export function showMascot(on: boolean) {

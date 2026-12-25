@@ -36,8 +36,9 @@ export const mainOptions = {
 };
 
 export const preloadOptions = {
-  entryPoints: [path.join(root, 'electron/preload.ts')],
-  outfile: path.join(root, 'dist/electron/preload.cjs'),
+  entryPoints: [path.join(root, 'electron/preload.ts'), path.join(root, 'electron/companionPreload.ts')],
+  outdir: path.join(root, 'dist/electron'),
+  outExtension: { '.js': '.cjs' },
   bundle: true,
   platform: 'node',
   format: 'cjs',

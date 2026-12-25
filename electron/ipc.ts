@@ -33,6 +33,9 @@ const mediaRef = z.object({
   seasonYear: z.number().int().nullable(),
 });
 
+const pixel = z.number().finite().min(-20000).max(20000);
+export const companionArrival = z.object({ x: pixel, y: pixel, vx: pixel, vy: pixel });
+
 /** Methods without input ignore whatever the renderer sends. */
 const none = z.unknown().transform((): void => undefined) as unknown as z.ZodType<void>;
 
@@ -288,6 +291,7 @@ export const schemas: { [M in RpcMethod]: z.ZodType<RpcContract[M][0]> } = {
   'app.openGraphicsSettings': none,
   'app.setUiRendering': z.object({ mode: z.enum(['stable', 'accelerated']) }).strict(),
   'app.restart': none,
+  'companion.roam': z.object({ on: z.boolean(), at: companionArrival.optional() }),
   'app.openExternal': z.object({ url }),
   'app.cacheClear': none,
 
